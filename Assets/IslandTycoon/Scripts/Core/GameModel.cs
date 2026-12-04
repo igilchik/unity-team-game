@@ -135,6 +135,36 @@ namespace IslandTycoon
             return Math.Max(1, (int)Math.Round(Math.Max(0, Cfg.Need(need).upgradeCostBase) * k));
         }
 
+        /// <summary>The player has enough Coins for the next level of the building (SCRUM-112).</summary>
+        public bool HasCoinsForUpgrade(int need)
+        {
+            int cost = UpgradeCost(need);
+            return cost > 0 && S.coins >= cost;
+        }
+
+        /// <summary>Coins still missing for the next level (0 when the player can pay it).</summary>
+        public int CoinsMissingForUpgrade(int need)
+        {
+            int cost = UpgradeCost(need);
+            return cost <= 0 ? 0 : Math.Max(0, cost - S.coins);
+        }
+
+        /// <summary>
+        /// The building can be upgraded now: it is open, not at the highest level and the player
+        /// has enough Coins.
+        /// </summary>
+        public bool CanUpgrade(int need) => B(need).exists && B(need).unlocked && !IsMaxLevel(need) && HasCoinsForUpgrade(need);
+
+        /// <summary>Why a building cannot be upgraded (null when it can).</summary>
+        public string UpgradeBlockReason(int need)
+        {
+            if (!B(need).exists) return "No building here";
+            if (!B(need).unlocked) return "Area is locked";
+            if (IsMaxLevel(need)) return "Highest level";
+            int missing = CoinsMissingForUpgrade(need);
+            return missing > 0 ? $"Not enough coins ({missing} missing)" : null;
+        }
+
         /// <summary>Raises a building one level (no checks, no cost). Returns false at the highest level.</summary>
         protected bool RaiseLevel(int need)
         {
