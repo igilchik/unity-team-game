@@ -34,6 +34,7 @@ namespace IslandTycoon
             Section("SCRUM-92 Building performance with and without a worker", () => WorkerPerformance());
             Section("SCRUM-100 Wave Complete screen shows the finished wave", () => WaveCompleteScreen());
             Section("SCRUM-108 Resource update and Claim Rewards", () => ResourceUpdate());
+            Section("SCRUM-71 All 8 waves", () => AllWaves());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -698,6 +699,59 @@ namespace IslandTycoon
                     "button shows CLAIMED and is disabled");
             }
             finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-71
+
+        /// <summary>Plays Wave 1 to Wave 8 one after another with the default config.</summary>
+        static void AllWaves()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            try
+            {
+                var m = new GameModel(cfg);
+                Check(cfg.WaveCount == 8 && m.TotalWaves == 8, "the game has 8 predefined waves");
+                Check(!m.CanGoToNextWave && !m.NextWave(), "no next wave before the first one is played");
+                int relax = (int)NeedType.Relax, ocean = (int)NeedType.OceanView;
+                int lastGuests = 0;
+
+                for (int w = 0; w < 8; w++)
+                {
+                    var wc = cfg.Wave(w);
+                    Check(m.WaveNumber == w + 1 && m.CanStartWave, $"wave {w + 1} waits for START WAVE");
+                    Check(m.IsNeedActive(relax) == (w >= 3), $"wave {w + 1}: Pool {(w >= 3 ? "open" : "locked")}");
+                    Check(m.IsNeedActive(ocean) == (w >= 6), $"wave {w + 1}: Bungalows {(w >= 6 ? "open" : "locked")}");
+
+                    Check(m.StartWave(), $"wave {w + 1} starts");
+                    Check(m.S.plans.Count == wc.guests && wc.guests >= lastGuests, $"wave {w + 1}: {wc.guests} guests, not fewer than before");
+                    lastGuests = wc.guests;
+                    bool needsOk = true, activeOk = true;
+                    int requests = 0;
+                    foreach (var p in m.S.plans)
+                    {
+                        int want = Mathf.Min(Mathf.Max(1, wc.minNeeds), m.OpenBuildings);
+                        if (p.needs.Count < want || p.needs.Count > Mathf.Max(wc.minNeeds, wc.maxNeeds)) needsOk = false;
+                        foreach (var n in p.needs) { if (!m.IsNeedActive(n)) activeOk = false; requests++; }
+                    }
+                    Check(needsOk, $"wave {w + 1}: {wc.minNeeds}-{wc.maxNeeds} needs per guest");
+                    Check(activeOk, $"wave {w + 1}: guests ask only for open buildings");
+                    int sum = 0;
+                    foreach (var st in m.S.stats) sum += st.requested;
+                    Check(sum == requests, $"wave {w + 1}: {requests} requests counted");
+
+                    for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+                    Check(m.WaveComplete && m.LastResult != null && m.LastResult.wave == w + 1, $"wave {w + 1} completes");
+                    Check(m.AllGuestsDone || m.S.guests.Count == 0, $"wave {w + 1}: every guest served or gone");
+                    Check(!m.NextWave(), $"wave {w + 1}: next wave waits for Claim Rewards");
+                    Check(m.ClaimRewards() && m.NextWave(), $"wave {w + 1}: claim and go on");
+                    Check(m.CompletedWaves == w + 1, $"{w + 1} wave(s) completed");
+                }
+
+                // after the predefined waves the last one repeats
+                Check(m.WaveNumber == 9 && m.CanStartWave, "wave 9 is ready");
+                Check(m.StartWave() && m.S.plans.Count == cfg.Wave(7).guests, "wave 9 repeats the setup of wave 8");
+            }
+            finally { Dispose(cfg); }
         }
     }
 }
