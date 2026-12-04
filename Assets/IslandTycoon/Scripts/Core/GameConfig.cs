@@ -23,6 +23,8 @@ namespace IslandTycoon
         public float weight = 1f;
         [Tooltip("Coins earned for one served request")]
         public int coinsPerServe = 5;
+        [Tooltip("Coins for the upgrade from level 1 to 2; later levels cost more (upgradeCostMultiplier)")]
+        public int upgradeCostBase = 60;
     }
 
     [Serializable]
@@ -99,6 +101,8 @@ namespace IslandTycoon
         [Tooltip("Highest level a building can be upgraded to (level 1 = as built)")]
         [Range(1, 5)]
         public int maxBuildingLevel = 3;
+        [Tooltip("Price multiplier per upgrade: [0] = level 1->2, [1] = level 2->3, ...")]
+        public float[] upgradeCostMultiplier = { 1f, 2.5f };
 
         [Header("Building performance")]
         [Tooltip("Service speed of an open building with no worker (1 = normal speed). Guests are still served, just slowly.")]
@@ -153,15 +157,15 @@ namespace IslandTycoon
         public NeedConfig[] needs =
         {
             new NeedConfig { need = NeedType.Rooms,     buildingName = "Guest Hotel", spriteKey = "rooms",
-                             enabled = true, displayName = "Rooms", icon = "UI/Icons/icon_need_rooms", baseServiceTime = 8.0f, coinsPerServe = 6 },
+                             enabled = true, displayName = "Rooms", icon = "UI/Icons/icon_need_rooms", baseServiceTime = 8.0f, coinsPerServe = 6, upgradeCostBase = 70 },
             new NeedConfig { need = NeedType.Drinks,    buildingName = "Tiki Bar",    spriteKey = "bar",
-                             enabled = true, displayName = "Drinks", icon = "UI/Icons/icon_need_drinks", baseServiceTime = 4.8f, coinsPerServe = 4 },
+                             enabled = true, displayName = "Drinks", icon = "UI/Icons/icon_need_drinks", baseServiceTime = 4.8f, coinsPerServe = 4, upgradeCostBase = 50 },
             new NeedConfig { need = NeedType.Food,      buildingName = "Restaurant",  spriteKey = "food",
-                             enabled = true, displayName = "Food", icon = "UI/Icons/icon_need_food", baseServiceTime = 7.2f, coinsPerServe = 5 },
+                             enabled = true, displayName = "Food", icon = "UI/Icons/icon_need_food", baseServiceTime = 7.2f, coinsPerServe = 5, upgradeCostBase = 60 },
             new NeedConfig { need = NeedType.Relax,     buildingName = "Pool",        spriteKey = "pool",
-                             enabled = true, displayName = "Relax", icon = "UI/Icons/icon_need_relax", baseServiceTime = 8.0f, coinsPerServe = 7 },
+                             enabled = true, displayName = "Relax", icon = "UI/Icons/icon_need_relax", baseServiceTime = 8.0f, coinsPerServe = 7, upgradeCostBase = 90 },
             new NeedConfig { need = NeedType.OceanView, buildingName = "Bungalows",   spriteKey = "bungalows",
-                             enabled = true, displayName = "Ocean View", icon = "UI/Icons/icon_need_oceanview", baseServiceTime = 9.6f, coinsPerServe = 10 },
+                             enabled = true, displayName = "Ocean View", icon = "UI/Icons/icon_need_oceanview", baseServiceTime = 9.6f, coinsPerServe = 10, upgradeCostBase = 130 },
         };
 
         [Header("Island")]

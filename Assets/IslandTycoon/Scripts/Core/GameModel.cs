@@ -123,6 +123,18 @@ namespace IslandTycoon
         /// <summary>The building already has the highest level.</summary>
         public bool IsMaxLevel(int need) => Level(need) >= MaxLevel;
 
+        /// <summary>
+        /// Coins for the next level of a building (SCRUM-111): upgradeCostBase of its need times the
+        /// multiplier of the current level. -1 when there is no next level (highest level or no building).
+        /// </summary>
+        public int UpgradeCost(int need)
+        {
+            if (!B(need).exists || IsMaxLevel(need)) return -1;
+            var mult = Cfg.upgradeCostMultiplier;
+            float k = mult == null || mult.Length == 0 ? 1f : mult[Math.Min(Level(need) - 1, mult.Length - 1)];
+            return Math.Max(1, (int)Math.Round(Math.Max(0, Cfg.Need(need).upgradeCostBase) * k));
+        }
+
         /// <summary>Raises a building one level (no checks, no cost). Returns false at the highest level.</summary>
         protected bool RaiseLevel(int need)
         {
