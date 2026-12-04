@@ -35,6 +35,7 @@ namespace IslandTycoon
             Section("SCRUM-100 Wave Complete screen shows the finished wave", () => WaveCompleteScreen());
             Section("SCRUM-108 Resource update and Claim Rewards", () => ResourceUpdate());
             Section("SCRUM-71 All 8 waves", () => AllWaves());
+            Section("SCRUM-116 Upgrade with enough and not enough coins", () => UpgradeCoins());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -752,6 +753,76 @@ namespace IslandTycoon
                 Check(m.StartWave() && m.S.plans.Count == cfg.Wave(7).guests, "wave 9 repeats the setup of wave 8");
             }
             finally { Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-116
+
+        static void UpgradeCoins()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_Upgrade");
+            try
+            {
+                int bar = (int)NeedType.Drinks, relax = (int)NeedType.Relax;
+                var m = new GameModel(cfg);
+                int upgrades = 0, spent = 0;
+                m.BuildingUpgraded += n => upgrades++;
+                m.CoinsSpent += c => spent += c;
+
+                Check(m.Level(bar) == 1 && m.MaxLevel == 3, "buildings start at level 1 of 3");
+                int cost1 = m.UpgradeCost(bar);
+                Check(cost1 == cfg.Need(bar).upgradeCostBase, $"level 2 of the Bar costs {cost1} coins");
+
+                // not enough coins: nothing changes
+                m.S.coins = cost1 - 1;
+                Check(!m.HasCoinsForUpgrade(bar) && !m.CanUpgrade(bar) && m.CoinsMissingForUpgrade(bar) == 1, "1 coin missing is detected");
+                Check(m.UpgradeBlockReason(bar).Contains("Not enough coins"), "the reason says coins are missing");
+                float speed1 = m.Speed(bar);
+                Check(!m.Upgrade(bar), "upgrade refused without enough coins");
+                Check(m.S.coins == cost1 - 1 && m.Level(bar) == 1 && upgrades == 0 && spent == 0, "coins and level stay the same");
+                Check(Mathf.Approximately(m.Speed(bar), speed1), "service stays the same");
+
+                // exactly enough coins: upgrade, coins down to 0
+                m.S.coins = cost1;
+                int slots1 = m.Slots(bar);
+                Check(m.CanUpgrade(bar) && m.UpgradeBlockReason(bar) == null, "exactly enough coins allow the upgrade");
+                Check(m.Upgrade(bar), "upgrade to level 2");
+                Check(m.S.coins == 0 && spent == cost1 && upgrades == 1 && m.Level(bar) == 2, "price taken, level 2");
+                Check(m.Speed(bar) > speed1 && m.Slots(bar) > slots1, "level 2 serves faster and more guests at once");
+                Check(m.ServiceTime(bar) < cfg.Need(bar).baseServiceTime, "a guest is served in less time");
+
+                // the next level costs more
+                int cost2 = m.UpgradeCost(bar);
+                Check(cost2 > cost1, $"level 3 costs more ({cost2} coins)");
+                m.S.coins = cost2 + 10;
+                Check(m.Upgrade(bar) && m.S.coins == 10 && m.Level(bar) == 3, "upgrade to level 3 leaves the rest of the coins");
+
+                // highest level
+                m.S.coins = 100000;
+                Check(m.IsMaxLevel(bar) && m.UpgradeCost(bar) == -1 && !m.CanUpgrade(bar) && !m.Upgrade(bar), "no upgrade past level 3");
+                Check(m.S.coins == 100000 && upgrades == 2, "a refused upgrade takes nothing");
+
+                // a locked area cannot be upgraded
+                Check(!m.CanUpgrade(relax) && m.UpgradeBlockReason(relax) == "Area is locked", "locked Pool cannot be upgraded");
+
+                // upgrade from the building panel
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var panel = go.AddComponent<WorkerPanel>();
+                int food = (int)NeedType.Food;
+                panel.Build(m, hud.Root, () => food, d => { }, () => { }, () => { }, () => false);
+                m.S.coins = 0;
+                panel.Refresh();
+                Check(panel.TitleText.text.Contains("Lv 1/3"), "panel shows the level");
+                Check(!panel.UpgradeButton.interactable, "UPGRADE is disabled without coins");
+                m.S.coins = m.UpgradeCost(food);
+                panel.Refresh();
+                Check(panel.UpgradeButton.interactable, "UPGRADE is enabled with enough coins");
+                panel.UpgradeButton.onClick.Invoke();
+                Check(m.Level(food) == 2 && m.S.coins == 0 && panel.TitleText.text.Contains("Lv 2/3"), "UPGRADE in the panel upgrades the Restaurant");
+                Check(hud.CoinsText.text == "0", "HUD shows the coins after the upgrade");
+            }
+            finally { Dispose(go); Dispose(cfg); }
         }
     }
 }
