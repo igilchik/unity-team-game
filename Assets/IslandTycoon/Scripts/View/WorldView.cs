@@ -88,6 +88,7 @@ namespace IslandTycoon
     /// SCRUM-75: the selected building gently pulses.
     /// SCRUM-78: workers stand next to their building, free workers by the pier; every move shows at once.
     /// SCRUM-85: the building a worker moved to bounces and drops its empty post in the same frame.
+    /// SCRUM-115: an upgraded building shows the art of its new level and bounces.
     /// </summary>
     public class WorldView : MonoBehaviour
     {
@@ -102,12 +103,17 @@ namespace IslandTycoon
         {
             _c = c;
             M.BuildingStaffed += OnStaffed;
+            M.BuildingUpgraded += OnStaffed;
             Rebuild();
         }
 
         void OnDestroy()
         {
-            if (_c != null && _c.Model != null) _c.Model.BuildingStaffed -= OnStaffed;
+            if (_c != null && _c.Model != null)
+            {
+                _c.Model.BuildingStaffed -= OnStaffed;
+                _c.Model.BuildingUpgraded -= OnStaffed;
+            }
         }
 
         /// <summary>SCRUM-85: the new building shows its worker at once.</summary>
@@ -186,7 +192,7 @@ namespace IslandTycoon
         {
             var b = M.B(pv.Need);
             var plot = M.Plot(pv.Need);
-            pv.Body.sprite = Art.Building(M.Cfg, pv.Need, b.unlocked, plot != null && plot.jungleLock);
+            pv.Body.sprite = Art.Building(M.Cfg, pv.Need, b.unlocked, plot != null && plot.jungleLock, M.Level(pv.Need));
             float width = Layout.PlotWidth(pv.Need) * 1.08f;
             Art.FitBottom(pv.Body, width, -0.06f);
             // locked areas look a bit faded

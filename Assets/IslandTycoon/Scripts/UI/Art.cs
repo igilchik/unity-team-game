@@ -77,12 +77,17 @@ namespace IslandTycoon
         public static string FaceIcon(float satisfaction) =>
             satisfaction >= 75 ? "UI/Icons/icon_face_happy" : satisfaction >= 45 ? "UI/Icons/icon_face_neutral" : "UI/Icons/icon_face_sad";
 
-        /// <summary>Building art; locked plots show a fence or jungle.</summary>
-        public static Sprite Building(GameConfig cfg, int need, bool unlocked, bool jungleLock)
+        /// <summary>Building art of a level (SCRUM-115: Buildings/key_lv1..3); locked plots show a fence or jungle.</summary>
+        public static Sprite Building(GameConfig cfg, int need, bool unlocked, bool jungleLock, int level = 1)
         {
             if (!unlocked) return Get(jungleLock ? "Buildings/plot_locked_jungle" : "Buildings/plot_locked_fence");
             string key = cfg.Need(need).spriteKey;
             if (string.IsNullOrEmpty(key)) key = ((NeedType)need).ToString().ToLower();
+            for (int l = Mathf.Max(1, level); l > 1; l--)
+            {
+                var s = TryGet($"Buildings/{key}_lv{l}");
+                if (s != null) return s;
+            }
             return Get($"Buildings/{key}_lv1");
         }
 
