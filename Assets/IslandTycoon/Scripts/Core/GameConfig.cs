@@ -103,6 +103,10 @@ namespace IslandTycoon
         public int maxBuildingLevel = 3;
         [Tooltip("Price multiplier per upgrade: [0] = level 1->2, [1] = level 2->3, ...")]
         public float[] upgradeCostMultiplier = { 1f, 2.5f };
+        [Tooltip("Service speed of a building per level: [0] = level 1, [1] = level 2, ...")]
+        public float[] levelSpeed = { 1f, 1.35f, 1.75f };
+        [Tooltip("Guests served at the same time per level (multiplies serviceSlots)")]
+        public int[] levelCapacity = { 1, 2, 3 };
 
         [Header("Building performance")]
         [Tooltip("Service speed of an open building with no worker (1 = normal speed). Guests are still served, just slowly.")]
