@@ -28,6 +28,7 @@ namespace IslandTycoon
         public bool exists;      // the island has a plot for this need
         public bool unlocked;    // the building is open (locked areas open later)
         public int workers;      // workers assigned to this building
+        public int level = 1;    // building level 1..maxBuildingLevel (upgrades)
     }
 
     /// <summary>Where a guest is on the way through the resort.</summary>

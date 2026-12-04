@@ -95,6 +95,11 @@ namespace IslandTycoon
         [Tooltip("Coins paid for moving one worker (0 = moves are free)")]
         public int workerMoveCost = 0;
 
+        [Header("Building levels")]
+        [Tooltip("Highest level a building can be upgraded to (level 1 = as built)")]
+        [Range(1, 5)]
+        public int maxBuildingLevel = 3;
+
         [Header("Building performance")]
         [Tooltip("Service speed of an open building with no worker (1 = normal speed). Guests are still served, just slowly.")]
         [Range(0.05f, 1f)]
