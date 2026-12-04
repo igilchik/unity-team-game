@@ -35,6 +35,10 @@ namespace IslandTycoon
         public event Action NextWaveReady;
         /// <summary>A locked area opened (need of its building).</summary>
         public event Action<int> AreaUnlocked;
+        /// <summary>A building went one level up (need of the building).</summary>
+        public event Action<int> BuildingUpgraded;
+        /// <summary>Coins were spent (amount).</summary>
+        public event Action<int> CoinsSpent;
 
         public GameModel(GameConfig cfg)
         {
@@ -163,6 +167,30 @@ namespace IslandTycoon
             if (IsMaxLevel(need)) return "Highest level";
             int missing = CoinsMissingForUpgrade(need);
             return missing > 0 ? $"Not enough coins ({missing} missing)" : null;
+        }
+
+        /// <summary>
+        /// Upgrade of a building (SCRUM-113): checks CanUpgrade, takes the price from the player's Coins
+        /// and only then raises the level. Nothing changes when the check fails.
+        /// </summary>
+        public bool Upgrade(int need)
+        {
+            if (!CanUpgrade(need)) return false;
+            int cost = UpgradeCost(need);
+            if (!SpendCoins(cost)) return false;
+            RaiseLevel(need);
+            BuildingUpgraded?.Invoke(need);
+            Changed?.Invoke();
+            return true;
+        }
+
+        /// <summary>Takes Coins from the player; refused (nothing taken) when he has fewer.</summary>
+        public bool SpendCoins(int amount)
+        {
+            if (amount <= 0 || S.coins < amount) return false;
+            S.coins -= amount;
+            CoinsSpent?.Invoke(amount);
+            return true;
         }
 
         /// <summary>Raises a building one level (no checks, no cost). Returns false at the highest level.</summary>
