@@ -31,6 +31,10 @@ namespace IslandTycoon
         public event Action<int> ResortValueChanged;
         /// <summary>The player claimed the rewards of the finished wave.</summary>
         public event Action<WaveReward> RewardsClaimed;
+        /// <summary>The resort moved to the next wave and waits for START WAVE.</summary>
+        public event Action NextWaveReady;
+        /// <summary>A locked area opened (need of its building).</summary>
+        public event Action<int> AreaUnlocked;
 
         public GameModel(GameConfig cfg)
         {
@@ -579,6 +583,44 @@ namespace IslandTycoon
         }
 
         // ------------------------------------------------------------------ wave
+
+        /// <summary>Waves the player has finished.</summary>
+        public int CompletedWaves => WaveComplete ? S.waveIndex + 1 : S.waveIndex;
+
+        /// <summary>
+        /// The finished wave can be left: it is complete and its rewards were claimed
+        /// (so no reward is lost by moving on).
+        /// </summary>
+        public bool CanGoToNextWave => WaveComplete && (LastResult == null || LastResult.rewardsClaimed);
+
+        /// <summary>
+        /// SCRUM-70: WAVE_COMPLETE -> AWAITING_WAVE of the next wave. The wave counter goes up, the
+        /// data of the old wave is cleared and areas whose unlockAfterWave is reached open.
+        /// Workers stay where the player put them.
+        /// </summary>
+        public bool NextWave()
+        {
+            if (!CanGoToNextWave) return false;
+            S.waveIndex++;
+            S.phase = GamePhase.AwaitingWave;
+            S.guests.Clear();
+            S.plans.Clear();
+            S.nextPlan = 0;
+            S.arrivalsOpen = false;
+            S.waveTime = 0;
+            S.satisfaction = 100f;
+            S.stats = NewStats();
+            foreach (var b in S.buildings)
+            {
+                var plot = Cfg.Plot(b.need);
+                if (b.unlocked || plot == null || plot.unlockAfterWave > S.waveIndex) continue;
+                b.unlocked = true;
+                AreaUnlocked?.Invoke(b.need);
+            }
+            NextWaveReady?.Invoke();
+            Changed?.Invoke();
+            return true;
+        }
 
         /// <summary>A wave can be started only while the resort is in AWAITING_WAVE.</summary>
         public bool CanStartWave => S.phase == GamePhase.AwaitingWave;
