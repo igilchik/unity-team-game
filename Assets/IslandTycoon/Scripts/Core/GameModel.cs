@@ -690,6 +690,12 @@ namespace IslandTycoon
 
         // ------------------------------------------------------------------ wave
 
+        /// <summary>
+        /// Forecast of a 0-based wave (SCRUM-28) for the buildings open now. The game generates the
+        /// same plan when the wave starts, so the numbers are the real ones.
+        /// </summary>
+        public WaveForecast Forecast(int waveIndex) => WaveForecast.FromPlans(waveIndex, GeneratePlans(Math.Max(0, waveIndex)));
+
         /// <summary>Waves the player has finished.</summary>
         public int CompletedWaves => WaveComplete ? S.waveIndex + 1 : S.waveIndex;
 
