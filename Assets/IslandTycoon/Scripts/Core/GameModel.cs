@@ -179,6 +179,7 @@ namespace IslandTycoon
             int cost = UpgradeCost(need);
             if (!SpendCoins(cost)) return false;
             RaiseLevel(need);
+            UpdateNeedProcessing(need);   // faster service and free slots count at once
             BuildingUpgraded?.Invoke(need);
             Changed?.Invoke();
             return true;
@@ -222,7 +223,23 @@ namespace IslandTycoon
         {
             var b = B(need);
             if (!b.exists || !b.unlocked) return 0f;
-            return WorkerSpeed(b.workers);
+            return WorkerSpeed(b.workers) * LevelSpeed(need);
+        }
+
+        /// <summary>Speed multiplier of the building's level (SCRUM-114): 1.0, 1.35, 1.75 by default.</summary>
+        public float LevelSpeed(int need)
+        {
+            var a = Cfg.levelSpeed;
+            if (a == null || a.Length == 0) return 1f;
+            return Math.Max(0.1f, a[Math.Max(0, Math.Min(Level(need) - 1, a.Length - 1))]);
+        }
+
+        /// <summary>Guests the building serves at the same time (SCRUM-114): serviceSlots x capacity of its level.</summary>
+        public int Slots(int need)
+        {
+            var a = Cfg.levelCapacity;
+            int cap = a == null || a.Length == 0 ? 1 : Math.Max(1, a[Math.Max(0, Math.Min(Level(need) - 1, a.Length - 1))]);
+            return Math.Max(1, Cfg.serviceSlots) * cap;
         }
 
         /// <summary>
@@ -255,8 +272,7 @@ namespace IslandTycoon
         public float EstimatedWait(int need)
         {
             if (Speed(need) <= 0) return float.PositiveInfinity;
-            int slots = Math.Max(1, Cfg.serviceSlots);
-            return ServiceLeft(need) + QueueCount(need) * ServiceTime(need) / slots;
+            return ServiceLeft(need) + QueueCount(need) * ServiceTime(need) / Slots(need);
         }
 
         /// <summary>
@@ -797,7 +813,7 @@ namespace IslandTycoon
         {
             var b = B(need);
             if (!b.unlocked) return;
-            int free = Math.Max(1, Cfg.serviceSlots) - InServiceCount(need);
+            int free = Slots(need) - InServiceCount(need);
             foreach (var g in S.guests)
             {
                 if (free <= 0) break;
