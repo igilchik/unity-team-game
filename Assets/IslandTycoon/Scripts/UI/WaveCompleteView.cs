@@ -15,6 +15,7 @@ namespace IslandTycoon
     /// snapshot of that wave (GameModel.LastResult), so nothing on it changes afterwards.
     /// SCRUM-106: CLAIM REWARDS adds the shown rewards to the player and closes the screen.
     /// SCRUM-107: the button works only once per wave; claimed rewards show CLAIMED and a disabled button.
+    /// SCRUM-70: after the claim the resort moves to the next wave.
     /// </summary>
     public class WaveCompleteView : MonoBehaviour
     {
@@ -187,6 +188,7 @@ namespace IslandTycoon
             if (_result == null || _result.rewardsClaimed || !_m.ClaimRewards()) { UpdateClaimButton(); return; }
             UpdateClaimButton();
             Close();
+            _m.NextWave();
         }
 
         /// <summary>CLAIM REWARDS while the reward is free, CLAIMED (disabled) after it was taken.</summary>
