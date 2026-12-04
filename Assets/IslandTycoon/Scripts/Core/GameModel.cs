@@ -112,6 +112,26 @@ namespace IslandTycoon
             get { int n = 0; for (int i = 0; i < S.buildings.Count; i++) if (IsUnstaffed(i)) n++; return n; }
         }
 
+        // ------------------------------------------------------------------ building levels
+
+        /// <summary>Highest building level (SCRUM-110).</summary>
+        public int MaxLevel => Math.Max(1, Cfg.maxBuildingLevel);
+
+        /// <summary>Current level of a building, 1..MaxLevel (0 for a building the island does not have).</summary>
+        public int Level(int need) => B(need).exists ? Math.Max(1, Math.Min(B(need).level, MaxLevel)) : 0;
+
+        /// <summary>The building already has the highest level.</summary>
+        public bool IsMaxLevel(int need) => Level(need) >= MaxLevel;
+
+        /// <summary>Raises a building one level (no checks, no cost). Returns false at the highest level.</summary>
+        protected bool RaiseLevel(int need)
+        {
+            var b = B(need);
+            if (!b.exists || IsMaxLevel(need)) return false;
+            b.level = Level(need) + 1;
+            return true;
+        }
+
         // ------------------------------------------------------------------ building performance
 
         /// <summary>Speed of a building without a worker, relative to the normal speed (SCRUM-88).</summary>
