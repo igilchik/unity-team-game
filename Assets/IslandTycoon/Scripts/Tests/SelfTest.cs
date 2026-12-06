@@ -37,6 +37,7 @@ namespace IslandTycoon
             Section("SCRUM-71 All 8 waves", () => AllWaves());
             Section("SCRUM-116 Upgrade with enough and not enough coins", () => UpgradeCoins());
             Section("SCRUM-32 Forecast for every wave", () => ForecastWaves());
+            Section("SCRUM-123 Upgrade Now on the suggestion screen", () => SuggestionUpgradeNow());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -888,6 +889,69 @@ namespace IslandTycoon
                 }
                 Check(!poolBefore, "no Pool requests while the Pool is locked");
                 Check(m2.IsNeedActive((int)NeedType.Relax) && m2.CurrentForecast.Requests((int)NeedType.Relax) > 0, "wave 4 forecast includes the opened Pool");
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-123
+
+        /// <summary>Plays one wave with a rush at the Restaurant, claims the rewards and returns the model.</summary>
+        static GameModel PlayRushAtFood(GameConfig cfg)
+        {
+            cfg.patience = 6f;
+            cfg.waves = new[]
+            {
+                new WaveConfig { guests = 8, spacing = 0.2f, weights = new float[] { 0, 0, 1, 0, 0 } },
+                new WaveConfig { guests = 5, spacing = 3f },
+            };
+            var m = new GameModel(cfg);
+            m.StartWave();
+            for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+            return m;
+        }
+
+        static void SuggestionUpgradeNow()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_SuggestionNow");
+            try
+            {
+                int food = (int)NeedType.Food;
+                var m = PlayRushAtFood(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var view = go.AddComponent<UpgradeSuggestionView>();
+                view.Build(m, hud.Root);
+                Check(!view.IsOpen, "no suggestion before the next wave is ready");
+                Check(m.LastResult.stats[food].failed > 0, "the rush lost guests at the Restaurant");
+
+                int upgraded = -1;
+                view.UpgradeNowPressed += n => upgraded = n;
+                m.S.coins = 0;
+                m.ClaimRewards();
+                m.S.coins = 0;   // claimed coins are not enough on purpose
+                m.NextWave();
+                Check(m.SuggestedUpgrade() == food, "the Restaurant with lost guests is recommended");
+                Check(view.IsOpen && view.SuggestedNeed == food, "suggestion opens for the Restaurant");
+                Check(view.BodyText.text.Contains(cfg.Need(food).buildingName) && view.BodyText.text.Contains("guest"), "screen names the building and the reason");
+                Check(view.LevelsText.text.Contains("Level 1") && view.LevelsText.text.Contains("Level 2"), "screen shows level 1 -> 2");
+                Check(view.PriceText.text.Contains(m.UpgradeCost(food).ToString()) && view.PriceText.text.Contains("missing"), "price and missing coins shown");
+
+                // without coins UPGRADE NOW does nothing
+                Check(!view.UpgradeNowButton.interactable, "UPGRADE NOW disabled without coins");
+                view.PressUpgradeNow();
+                Check(view.IsOpen && m.Level(food) == 1 && upgraded == -1, "no upgrade, screen stays open");
+
+                // with coins it upgrades through the upgrade system
+                int cost = m.UpgradeCost(food);
+                m.S.coins = cost + 5;
+                view.Open();
+                Check(view.UpgradeNowButton.interactable, "UPGRADE NOW enabled with enough coins");
+                float speed = m.Speed(food);
+                view.UpgradeNowButton.onClick.Invoke();
+                Check(m.Level(food) == 2 && m.S.coins == 5 && upgraded == food, "Restaurant upgraded, price taken");
+                Check(m.Speed(food) > speed && m.Slots(food) == m.SlotsAt(2), "level 2 service is active");
+                Check(!view.IsOpen && hud.CoinsText.text == "5", "screen closed, HUD shows the coins");
             }
             finally { Dispose(go); Dispose(cfg); }
         }

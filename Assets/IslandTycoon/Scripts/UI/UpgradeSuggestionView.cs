@@ -13,6 +13,8 @@ namespace IslandTycoon
     /// faster service and more guests at once, price in Coins and the coins the player has / misses.
     /// SCRUM-121: UPGRADE NOW works only when the player can pay; it reports the chosen building
     /// (UpgradeNowPressed) and closes the screen. Without enough coins it is disabled.
+    /// SCRUM-123: UPGRADE NOW goes through the upgrade system (GameModel.Upgrade): coins are taken,
+    /// the building gets its next level and faster service; a refused upgrade leaves the screen open.
     /// SCRUM-122: LATER closes the suggestion without upgrading; it is not offered again
     /// before the next wave (LaterPressed).
     /// </summary>
@@ -125,6 +127,7 @@ namespace IslandTycoon
         {
             if (_need < 0 || !_m.CanUpgrade(_need)) { UpdateUpgradeNow(); return; }
             int need = _need;
+            if (!_m.Upgrade(need)) { ShowInfo(); UpdateUpgradeNow(); return; }   // upgrade system said no
             Close();
             UpgradeNowPressed?.Invoke(need);
         }
