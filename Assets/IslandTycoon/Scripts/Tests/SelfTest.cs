@@ -36,6 +36,7 @@ namespace IslandTycoon
             Section("SCRUM-108 Resource update and Claim Rewards", () => ResourceUpdate());
             Section("SCRUM-71 All 8 waves", () => AllWaves());
             Section("SCRUM-116 Upgrade with enough and not enough coins", () => UpgradeCoins());
+            Section("SCRUM-32 Forecast for every wave", () => ForecastWaves());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -821,6 +822,72 @@ namespace IslandTycoon
                 panel.UpgradeButton.onClick.Invoke();
                 Check(m.Level(food) == 2 && m.S.coins == 0 && panel.TitleText.text.Contains("Lv 2/3"), "UPGRADE in the panel upgrades the Restaurant");
                 Check(hud.CoinsText.text == "0", "HUD shows the coins after the upgrade");
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-32
+
+        /// <summary>The forecast of Wave 1 to Wave 8 matches the wave that really comes.</summary>
+        static void ForecastWaves()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_Forecast");
+            try
+            {
+                var m = new GameModel(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var panel = go.AddComponent<ForecastPanel>();
+                panel.Build(m, hud.Root);
+                int updates = 0;
+                m.ForecastUpdated += f => updates++;
+
+                for (int w = 0; w < 8; w++)
+                {
+                    var f = m.CurrentForecast;
+                    Check(f.wave == w + 1 && ReferenceEquals(f, m.CurrentForecast), $"wave {w + 1}: forecast ready (and cached)");
+                    Check(panel.IsVisible && panel.Shown == f && panel.Header.text == $"NEXT: WAVE {w + 1}", $"wave {w + 1}: panel shows the forecast");
+                    Check(f.guests == cfg.Wave(w).guests && panel.GuestsText.text.StartsWith(f.guests + " guests"), $"wave {w + 1}: {f.guests} guests forecast");
+
+                    bool sorted = true;
+                    for (int i = 1; i < f.needs.Count; i++) if (f.needs[i].requests > f.needs[i - 1].requests) sorted = false;
+                    Check(sorted && f.TopNeed == (f.needs.Count > 0 ? f.needs[0].need : -1), $"wave {w + 1}: most wanted need first");
+
+                    bool rows = true;
+                    for (int n = 0; n < Needs.Count; n++)
+                    {
+                        bool want = f.Requests(n) > 0;
+                        if (panel.RowVisible(n) != want) rows = false;
+                        if (want && (panel.RowCount(n) != "x" + f.Requests(n) || !m.IsNeedActive(n))) rows = false;
+                    }
+                    Check(rows, $"wave {w + 1}: a row with x N for every forecast need, only open buildings");
+
+                    m.StartWave();
+                    Check(!panel.IsVisible, $"wave {w + 1}: forecast hidden during the wave");
+                    bool same = m.S.plans.Count == f.guests;
+                    int total = 0;
+                    for (int n = 0; n < Needs.Count; n++) { total += m.Stats(n).requested; if (m.Stats(n).requested != f.Requests(n)) same = false; }
+                    Check(same && total == f.totalRequests, $"wave {w + 1}: the real wave has exactly the forecast requests ({total})");
+
+                    for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+                    int before = updates;
+                    Check(m.ClaimRewards() && m.NextWave(), $"wave {w + 1}: done, next wave");
+                    Check(updates == before + 1 && m.CurrentForecast.wave == w + 2, $"forecast updated for wave {w + 2}");
+                }
+
+                // an opened area changes the forecast: Pool needs appear from wave 4
+                var m2 = new GameModel(cfg);
+                bool poolBefore = false;
+                for (int w = 0; w < 3; w++)
+                {
+                    if (m2.CurrentForecast.Requests((int)NeedType.Relax) > 0) poolBefore = true;
+                    m2.StartWave();
+                    for (int i = 0; i < 30000 && !m2.WaveComplete; i++) m2.Tick(0.1f);
+                    m2.ClaimRewards(); m2.NextWave();
+                }
+                Check(!poolBefore, "no Pool requests while the Pool is locked");
+                Check(m2.IsNeedActive((int)NeedType.Relax) && m2.CurrentForecast.Requests((int)NeedType.Relax) > 0, "wave 4 forecast includes the opened Pool");
             }
             finally { Dispose(go); Dispose(cfg); }
         }
