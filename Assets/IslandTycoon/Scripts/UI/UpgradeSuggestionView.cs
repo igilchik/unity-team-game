@@ -11,6 +11,8 @@ namespace IslandTycoon
     /// no building can be upgraded.
     /// SCRUM-120: information about the upgrade: building art of the next level, level now -> next,
     /// faster service and more guests at once, price in Coins and the coins the player has / misses.
+    /// SCRUM-121: UPGRADE NOW works only when the player can pay; it reports the chosen building
+    /// (UpgradeNowPressed) and closes the screen. Without enough coins it is disabled.
     /// </summary>
     public class UpgradeSuggestionView : MonoBehaviour
     {
@@ -24,6 +26,9 @@ namespace IslandTycoon
         protected int _need = -1;   // recommended building
         protected Image _art;
         protected Text _levels, _effect, _price;
+
+        /// <summary>UPGRADE NOW was pressed for this building.</summary>
+        public event Action<int> UpgradeNowPressed;
 
         public RectTransform Modal => _modal;
         public Text TitleText => _title;
@@ -77,7 +82,17 @@ namespace IslandTycoon
             if (_need < 0) { Close(); return; }   // nothing left to upgrade
             UIFactory.SetText(_body, $"Upgrade the {_m.Cfg.Need(_need).buildingName}\n<size=24>{_m.SuggestionReason(_need)}</size>");
             ShowInfo();
+            UpdateUpgradeNow();
             UIFactory.Open(_modal);
+        }
+
+        /// <summary>UPGRADE NOW only when the player can pay the upgrade.</summary>
+        protected void UpdateUpgradeNow()
+        {
+            bool can = _need >= 0 && _m.CanUpgrade(_need);
+            _upgradeNow.interactable = can;
+            var label = _upgradeNow.GetComponentInChildren<Text>();
+            if (label != null) UIFactory.SetText(label, can ? "UPGRADE NOW" : "NOT ENOUGH COINS");
         }
 
         /// <summary>Level now -> next, what it brings and what it costs.</summary>
@@ -96,7 +111,17 @@ namespace IslandTycoon
 
         public void Close() => UIFactory.Close(_modal);
 
-        protected virtual void OnUpgradeNow() => Close();
+        /// <summary>UPGRADE NOW: refused (screen stays) when the upgrade cannot be paid.</summary>
+        protected virtual void OnUpgradeNow()
+        {
+            if (_need < 0 || !_m.CanUpgrade(_need)) { UpdateUpgradeNow(); return; }
+            int need = _need;
+            Close();
+            UpgradeNowPressed?.Invoke(need);
+        }
+
+        /// <summary>Presses UPGRADE NOW (for tests and other callers).</summary>
+        public void PressUpgradeNow() => OnUpgradeNow();
 
         protected virtual void OnLater() => Close();
     }
