@@ -42,6 +42,7 @@ namespace IslandTycoon
         WorkerPanel _workers;
         WaveCompleteView _waveComplete;
         ForecastPanel _forecast;
+        UpgradeSuggestionView _suggestion;
 
         void Awake()
         {
@@ -69,6 +70,10 @@ namespace IslandTycoon
             // SCRUM-29: forecast of the next wave on the right edge
             _forecast = _hud.gameObject.AddComponent<ForecastPanel>();
             _forecast.Build(Model, _hud.Root);
+
+            // SCRUM-118: upgrade suggestion between waves
+            _suggestion = _hud.gameObject.AddComponent<UpgradeSuggestionView>();
+            _suggestion.Build(Model, _hud.Root);
 
             // SCRUM-94: results of the finished wave, above all other HUD panels
             _waveComplete = _hud.gameObject.AddComponent<WaveCompleteView>();
