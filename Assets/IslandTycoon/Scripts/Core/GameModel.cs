@@ -696,6 +696,45 @@ namespace IslandTycoon
         /// </summary>
         public WaveForecast Forecast(int waveIndex) => WaveForecast.FromPlans(waveIndex, GeneratePlans(Math.Max(0, waveIndex)));
 
+        /// <summary>The forecast shown to the player changed (new wave, new open area).</summary>
+        public event Action<WaveForecast> ForecastUpdated;
+
+        WaveForecast _forecast;
+        int _forecastKey = -1;
+
+        /// <summary>
+        /// Forecast of the wave the resort is waiting for (SCRUM-31). It follows the current wave:
+        /// computed again when the wave number or the set of open buildings changes, otherwise cached.
+        /// </summary>
+        public WaveForecast CurrentForecast
+        {
+            get
+            {
+                int key = ForecastKey();
+                if (_forecast == null || key != _forecastKey)
+                {
+                    _forecast = Forecast(S.waveIndex);
+                    _forecastKey = key;
+                }
+                return _forecast;
+            }
+        }
+
+        /// <summary>Wave number + open buildings: the forecast changes only when one of them does.</summary>
+        int ForecastKey()
+        {
+            int mask = 0;
+            for (int n = 0; n < Needs.Count; n++) if (IsNeedActive(n)) mask |= 1 << n;
+            return S.waveIndex * 64 + mask;
+        }
+
+        /// <summary>Recomputes the forecast for the current wave and tells the UI.</summary>
+        void UpdateForecast()
+        {
+            _forecast = null;
+            ForecastUpdated?.Invoke(CurrentForecast);
+        }
+
         /// <summary>Waves the player has finished.</summary>
         public int CompletedWaves => WaveComplete ? S.waveIndex + 1 : S.waveIndex;
 
@@ -729,6 +768,7 @@ namespace IslandTycoon
                 b.unlocked = true;
                 AreaUnlocked?.Invoke(b.need);
             }
+            UpdateForecast();   // SCRUM-31: the forecast follows the new wave and the opened areas
             NextWaveReady?.Invoke();
             Changed?.Invoke();
             return true;
