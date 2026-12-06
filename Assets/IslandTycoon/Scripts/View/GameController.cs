@@ -41,6 +41,7 @@ namespace IslandTycoon
         NeedsPanel _needs;
         WorkerPanel _workers;
         WaveCompleteView _waveComplete;
+        ForecastPanel _forecast;
 
         void Awake()
         {
@@ -64,6 +65,10 @@ namespace IslandTycoon
             _workers = _hud.gameObject.AddComponent<WorkerPanel>();
             _workers.Build(Model, _hud.Root, () => Selected, MoveWorker, () => SelectBuilding(-1),
                 StartTransfer, () => TransferFrom >= 0);
+
+            // SCRUM-29: forecast of the next wave on the right edge
+            _forecast = _hud.gameObject.AddComponent<ForecastPanel>();
+            _forecast.Build(Model, _hud.Root);
 
             // SCRUM-94: results of the finished wave, above all other HUD panels
             _waveComplete = _hud.gameObject.AddComponent<WaveCompleteView>();
