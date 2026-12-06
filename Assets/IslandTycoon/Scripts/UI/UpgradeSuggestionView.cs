@@ -7,6 +7,8 @@ namespace IslandTycoon
     /// <summary>
     /// SCRUM-118: Upgrade Suggestion screen. Opens between waves, when the next wave is ready
     /// (after Claim Rewards), and offers two choices: UPGRADE NOW and LATER.
+    /// SCRUM-119: it recommends one building (GameModel.SuggestedUpgrade) and stays closed when
+    /// no building can be upgraded.
     /// </summary>
     public class UpgradeSuggestionView : MonoBehaviour
     {
@@ -17,6 +19,7 @@ namespace IslandTycoon
         protected RectTransform _modal, _content;
         protected Text _title, _body;
         protected Button _upgradeNow, _later;
+        protected int _need = -1;   // recommended building
 
         public RectTransform Modal => _modal;
         public Text TitleText => _title;
@@ -24,6 +27,8 @@ namespace IslandTycoon
         public Button UpgradeNowButton => _upgradeNow;
         public Button LaterButton => _later;
         public bool IsOpen => UIFactory.IsOpen(_modal);
+        /// <summary>Building the screen recommends, -1 = none.</summary>
+        public int SuggestedNeed => _need;
 
         public void Build(GameModel model, Transform root)
         {
@@ -51,7 +56,9 @@ namespace IslandTycoon
 
         public virtual void Open()
         {
-            UIFactory.SetText(_body, "Make your resort ready for the next wave.");
+            _need = _m.SuggestedUpgrade();
+            if (_need < 0) { Close(); return; }   // nothing left to upgrade
+            UIFactory.SetText(_body, $"Upgrade the {_m.Cfg.Need(_need).buildingName}\n<size=24>{_m.SuggestionReason(_need)}</size>");
             UIFactory.Open(_modal);
         }
 
