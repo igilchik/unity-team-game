@@ -194,6 +194,61 @@ namespace IslandTycoon
             return true;
         }
 
+        /// <summary>
+        /// SCRUM-119: building recommended for an upgrade, -1 when none can be upgraded.
+        /// Candidates are open buildings below the highest level. Each gets a score from the last wave
+        /// (lost guests count most, then slow service) plus the demand of the coming wave; the highest
+        /// score wins, a tie goes to the cheaper upgrade.
+        /// </summary>
+        public int SuggestedUpgrade()
+        {
+            var last = LastResult;
+            var forecast = CurrentForecast;
+            int best = -1;
+            float bestScore = float.MinValue;
+            for (int n = 0; n < Needs.Count; n++)
+            {
+                var b = B(n);
+                if (!b.exists || !b.unlocked || IsMaxLevel(n)) continue;
+                float score = UpgradeScore(n, last, forecast);
+                if (best < 0 || score > bestScore + 0.0001f
+                    || (Math.Abs(score - bestScore) <= 0.0001f && UpgradeCost(n) < UpgradeCost(best)))
+                {
+                    best = n;
+                    bestScore = score;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>How much a building needs an upgrade: problems of the last wave + demand of the next one.</summary>
+        float UpgradeScore(int need, WaveResult last, WaveForecast forecast)
+        {
+            float score = 0;
+            if (last != null && need < last.stats.Count)
+            {
+                var st = last.stats[need];
+                score += st.failed * 3f;                         // lost guests
+                score += (1f - st.AvgScore) * st.requested;      // slow service
+            }
+            if (forecast != null) score += forecast.Requests(need) * 0.5f;   // guests of the coming wave
+            return score;
+        }
+
+        /// <summary>Why a building is recommended (for the suggestion screen).</summary>
+        public string SuggestionReason(int need)
+        {
+            var last = LastResult;
+            if (last != null && need >= 0 && need < last.stats.Count)
+            {
+                var st = last.stats[need];
+                if (st.failed > 0) return st.failed == 1 ? "1 guest left without service last wave" : $"{st.failed} guests left without service last wave";
+                if (st.requested > 0 && st.AvgScore < Cfg.goodServiceScore) return "Guests waited too long last wave";
+            }
+            int next = CurrentForecast.Requests(need);
+            return next > 0 ? $"{next} requests expected next wave" : "Make it ready for busier waves";
+        }
+
         /// <summary>Raises a building one level (no checks, no cost). Returns false at the highest level.</summary>
         protected bool RaiseLevel(int need)
         {
