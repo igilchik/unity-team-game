@@ -13,6 +13,8 @@ namespace IslandTycoon
     /// faster service and more guests at once, price in Coins and the coins the player has / misses.
     /// SCRUM-121: UPGRADE NOW works only when the player can pay; it reports the chosen building
     /// (UpgradeNowPressed) and closes the screen. Without enough coins it is disabled.
+    /// SCRUM-122: LATER closes the suggestion without upgrading; it is not offered again
+    /// before the next wave (LaterPressed).
     /// </summary>
     public class UpgradeSuggestionView : MonoBehaviour
     {
@@ -29,6 +31,12 @@ namespace IslandTycoon
 
         /// <summary>UPGRADE NOW was pressed for this building.</summary>
         public event Action<int> UpgradeNowPressed;
+        /// <summary>LATER was pressed (the suggestion was put off).</summary>
+        public event Action LaterPressed;
+
+        int _laterForWave = -1;   // wave number the player said LATER for
+        /// <summary>The player put the suggestion off for the current wave.</summary>
+        public bool PutOff => _laterForWave == _m.WaveNumber;
 
         public RectTransform Modal => _modal;
         public Text TitleText => _title;
@@ -78,6 +86,7 @@ namespace IslandTycoon
 
         public virtual void Open()
         {
+            if (PutOff) return;   // LATER: not again before the next wave
             _need = _m.SuggestedUpgrade();
             if (_need < 0) { Close(); return; }   // nothing left to upgrade
             UIFactory.SetText(_body, $"Upgrade the {_m.Cfg.Need(_need).buildingName}\n<size=24>{_m.SuggestionReason(_need)}</size>");
@@ -123,6 +132,15 @@ namespace IslandTycoon
         /// <summary>Presses UPGRADE NOW (for tests and other callers).</summary>
         public void PressUpgradeNow() => OnUpgradeNow();
 
-        protected virtual void OnLater() => Close();
+        /// <summary>LATER: close without upgrading and remember it for this wave.</summary>
+        protected virtual void OnLater()
+        {
+            _laterForWave = _m.WaveNumber;
+            Close();
+            LaterPressed?.Invoke();
+        }
+
+        /// <summary>Presses LATER (for tests and other callers).</summary>
+        public void PressLater() => OnLater();
     }
 }
