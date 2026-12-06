@@ -7,6 +7,8 @@ namespace IslandTycoon
     /// SCRUM-29: forecast of the next wave on the right edge of the island view. Before START WAVE it
     /// shows which needs the guests of the coming wave will ask for (icon + name), most wanted first.
     /// SCRUM-30: ... and how many requests each need gets (x N) with a bar of its share.
+    /// SCRUM-31: follows the current wave: updated when the next wave is ready or an area opens,
+    /// hidden while a wave runs; a new forecast pops for a moment.
     /// </summary>
     public class ForecastPanel : MonoBehaviour
     {
@@ -24,6 +26,7 @@ namespace IslandTycoon
         protected readonly Image[] _rowBar = new Image[Needs.Count];
         const float BarWidth = 170;
         protected WaveForecast _forecast;
+        float _updatedAt = -1f;
 
         public RectTransform Panel => _panel;
         public Text Header => _header;
@@ -55,8 +58,23 @@ namespace IslandTycoon
                 _rowName[n].rectTransform.pivot = new Vector2(0, 0.5f);
                 BuildRowExtras(n, row.transform);
             }
+            _m.ForecastUpdated += OnForecastUpdated;
             _m.Changed += Refresh;
             Refresh();
+        }
+
+        void OnForecastUpdated(WaveForecast f)
+        {
+            _updatedAt = Time.unscaledTime;
+            Refresh();
+        }
+
+        void Update()
+        {
+            if (_panel == null) return;
+            float t = _updatedAt < 0 ? 1f : Time.unscaledTime - _updatedAt;
+            float k = t < 0.45f ? 1f + Mathf.Sin(t / 0.45f * Mathf.PI) * 0.06f : 1f;
+            _panel.localScale = new Vector3(k, k, 1);
         }
 
         /// <summary>Count of requests on the right, share bar under the name.</summary>
@@ -75,7 +93,9 @@ namespace IslandTycoon
 
         void OnDestroy()
         {
-            if (_m != null) _m.Changed -= Refresh;
+            if (_m == null) return;
+            _m.Changed -= Refresh;
+            _m.ForecastUpdated -= OnForecastUpdated;
         }
 
         /// <summary>Visible only while the resort waits for START WAVE.</summary>
@@ -84,7 +104,8 @@ namespace IslandTycoon
             bool show = _m.CanStartWave;
             UIFactory.SetActive(_panel, show);
             if (!show) return;
-            Show(_m.Forecast(_m.S.waveIndex));
+            var f = _m.CurrentForecast;
+            if (f != _forecast) Show(f);   // only redrawn when the forecast changed
         }
 
         /// <summary>Puts a forecast on the panel: one row per need guests will ask for, most wanted first.</summary>
