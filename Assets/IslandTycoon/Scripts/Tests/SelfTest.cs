@@ -38,6 +38,7 @@ namespace IslandTycoon
             Section("SCRUM-116 Upgrade with enough and not enough coins", () => UpgradeCoins());
             Section("SCRUM-32 Forecast for every wave", () => ForecastWaves());
             Section("SCRUM-123 Upgrade Now on the suggestion screen", () => SuggestionUpgradeNow());
+            Section("SCRUM-124 Later and back to the main view", () => SuggestionLater());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -952,6 +953,46 @@ namespace IslandTycoon
                 Check(m.Level(food) == 2 && m.S.coins == 5 && upgraded == food, "Restaurant upgraded, price taken");
                 Check(m.Speed(food) > speed && m.Slots(food) == m.SlotsAt(2), "level 2 service is active");
                 Check(!view.IsOpen && hud.CoinsText.text == "5", "screen closed, HUD shows the coins");
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-124
+
+        static void SuggestionLater()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_SuggestionLater");
+            try
+            {
+                var m = PlayRushAtFood(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var forecast = go.AddComponent<ForecastPanel>();
+                forecast.Build(m, hud.Root);
+                var view = go.AddComponent<UpgradeSuggestionView>();
+                view.Build(m, hud.Root);
+                int later = 0;
+                view.LaterPressed += () => later++;
+
+                m.ClaimRewards();
+                m.NextWave();
+                Check(view.IsOpen, "suggestion offered for wave 2");
+                int coins = m.S.coins, level = m.Level((int)NeedType.Food);
+
+                view.LaterButton.onClick.Invoke();
+                Check(!view.IsOpen && later == 1 && view.PutOff, "LATER closes the suggestion");
+                Check(m.S.coins == coins && m.Level((int)NeedType.Food) == level, "LATER upgrades nothing");
+                Check(m.CanStartWave && forecast.IsVisible, "main view: START WAVE and the forecast are ready");
+                view.Open();
+                Check(!view.IsOpen, "not offered again before the next wave");
+
+                // next wave: offered again
+                m.StartWave();
+                for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+                m.ClaimRewards();
+                m.NextWave();
+                Check(view.IsOpen && !view.PutOff, "offered again after the next wave");
             }
             finally { Dispose(go); Dispose(cfg); }
         }

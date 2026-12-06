@@ -17,6 +17,7 @@ namespace IslandTycoon
     /// the building gets its next level and faster service; a refused upgrade leaves the screen open.
     /// SCRUM-122: LATER closes the suggestion without upgrading; it is not offered again
     /// before the next wave (LaterPressed).
+    /// SCRUM-124: after LATER the game goes back to the main island view (GameController.ReturnToMainView).
     /// </summary>
     public class UpgradeSuggestionView : MonoBehaviour
     {
