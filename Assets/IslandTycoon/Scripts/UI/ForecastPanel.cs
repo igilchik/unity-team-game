@@ -6,6 +6,7 @@ namespace IslandTycoon
     /// <summary>
     /// SCRUM-29: forecast of the next wave on the right edge of the island view. Before START WAVE it
     /// shows which needs the guests of the coming wave will ask for (icon + name), most wanted first.
+    /// SCRUM-30: ... and how many requests each need gets (x N) with a bar of its share.
     /// </summary>
     public class ForecastPanel : MonoBehaviour
     {
@@ -19,6 +20,9 @@ namespace IslandTycoon
         protected readonly Image[] _rowBg = new Image[Needs.Count];
         protected readonly Image[] _rowIcon = new Image[Needs.Count];
         protected readonly Text[] _rowName = new Text[Needs.Count];
+        protected readonly Text[] _rowCount = new Text[Needs.Count];
+        protected readonly Image[] _rowBar = new Image[Needs.Count];
+        const float BarWidth = 170;
         protected WaveForecast _forecast;
 
         public RectTransform Panel => _panel;
@@ -28,6 +32,8 @@ namespace IslandTycoon
         public bool IsVisible => _panel != null && _panel.gameObject.activeSelf;
         public bool RowVisible(int need) => _rowBg[need] != null && _rowBg[need].gameObject.activeSelf;
         public string RowName(int need) => _rowName[need].text;
+        public string RowCount(int need) => _rowCount[need].text;
+        public float RowBar(int need) => _rowBar[need].rectTransform.sizeDelta.x / BarWidth;
 
         public void Build(GameModel model, Transform root)
         {
@@ -45,7 +51,7 @@ namespace IslandTycoon
                 _rowBg[n] = row;
                 _rowIcon[n] = UIFactory.Icon("Icon", row.transform, Art.Get(Art.NeedIcon(_m.Cfg, n)), new Vector2(0, 0.5f), new Vector2(38, 0), 58);
                 _rowName[n] = UIFactory.Text("Name", row.transform, _m.Cfg.Need(n).displayName, 24, UIFactory.Brown, TextAnchor.MiddleLeft,
-                    new Vector2(0, 0.5f), new Vector2(76, 0), new Vector2(180, 34));
+                    new Vector2(0, 0.5f), new Vector2(76, 10), new Vector2(150, 30));
                 _rowName[n].rectTransform.pivot = new Vector2(0, 0.5f);
                 BuildRowExtras(n, row.transform);
             }
@@ -53,7 +59,19 @@ namespace IslandTycoon
             Refresh();
         }
 
-        protected virtual void BuildRowExtras(int need, Transform row) { }
+        /// <summary>Count of requests on the right, share bar under the name.</summary>
+        protected virtual void BuildRowExtras(int need, Transform row)
+        {
+            _rowCount[need] = UIFactory.Text("Count", row, "", 28, UIFactory.Brown, TextAnchor.MiddleRight,
+                new Vector2(1, 0.5f), new Vector2(-12, 8), new Vector2(70, 36));
+            _rowCount[need].rectTransform.pivot = new Vector2(1, 0.5f);
+            var back = UIFactory.Panel("BarBack", row, new Vector2(0, 0.5f), new Vector2(76, -18), new Vector2(BarWidth, 10), new Color(0.45f, 0.28f, 0.1f, 0.2f));
+            back.rectTransform.pivot = new Vector2(0, 0.5f);
+            back.raycastTarget = false;
+            _rowBar[need] = UIFactory.Panel("Bar", row, new Vector2(0, 0.5f), new Vector2(76, -18), new Vector2(0, 10), UIFactory.Green);
+            _rowBar[need].rectTransform.pivot = new Vector2(0, 0.5f);
+            _rowBar[need].raycastTarget = false;
+        }
 
         void OnDestroy()
         {
@@ -74,7 +92,7 @@ namespace IslandTycoon
         {
             _forecast = f;
             UIFactory.SetText(_header, $"NEXT: WAVE {f.wave}");
-            UIFactory.SetText(_guests, $"{f.guests} guests");
+            UIFactory.SetText(_guests, $"{f.guests} guests · {f.totalRequests} requests");
             for (int n = 0; n < Needs.Count; n++) UIFactory.SetActive(_rowBg[n], f.Requests(n) > 0);
             int i = 0;
             foreach (var nf in f.needs)
@@ -86,6 +104,11 @@ namespace IslandTycoon
             _panel.sizeDelta = new Vector2(340, 180 + i * RowStep);
         }
 
-        protected virtual void FillRow(NeedForecast nf) { }
+        /// <summary>x N requests and the share bar of one need.</summary>
+        protected virtual void FillRow(NeedForecast nf)
+        {
+            UIFactory.SetText(_rowCount[nf.need], "x" + nf.requests);
+            _rowBar[nf.need].rectTransform.sizeDelta = new Vector2(BarWidth * Mathf.Clamp01(nf.share), 10);
+        }
     }
 }
