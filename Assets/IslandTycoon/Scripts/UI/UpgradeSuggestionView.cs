@@ -9,6 +9,8 @@ namespace IslandTycoon
     /// (after Claim Rewards), and offers two choices: UPGRADE NOW and LATER.
     /// SCRUM-119: it recommends one building (GameModel.SuggestedUpgrade) and stays closed when
     /// no building can be upgraded.
+    /// SCRUM-120: information about the upgrade: building art of the next level, level now -> next,
+    /// faster service and more guests at once, price in Coins and the coins the player has / misses.
     /// </summary>
     public class UpgradeSuggestionView : MonoBehaviour
     {
@@ -20,6 +22,8 @@ namespace IslandTycoon
         protected Text _title, _body;
         protected Button _upgradeNow, _later;
         protected int _need = -1;   // recommended building
+        protected Image _art;
+        protected Text _levels, _effect, _price;
 
         public RectTransform Modal => _modal;
         public Text TitleText => _title;
@@ -29,13 +33,26 @@ namespace IslandTycoon
         public bool IsOpen => UIFactory.IsOpen(_modal);
         /// <summary>Building the screen recommends, -1 = none.</summary>
         public int SuggestedNeed => _need;
+        public Text LevelsText => _levels;
+        public Text EffectText => _effect;
+        public Text PriceText => _price;
 
         public void Build(GameModel model, Transform root)
         {
             _m = model;
             _modal = UIFactory.Modal("UpgradeSuggestion", root, new Vector2(900, 640), null, out _content);
             _title = UIFactory.Ribbon(_modal.Find("Panel"), "UPGRADE SUGGESTION", 620);
-            _body = UIFactory.Label("Body", _content, "", 30, UIFactory.Brown, Top, new Vector2(0, -60), new Vector2(720, 120));
+            _body = UIFactory.Label("Body", _content, "", 30, UIFactory.Brown, Top, new Vector2(0, -50), new Vector2(720, 90));
+
+            // upgrade information: art of the next level on the left, numbers on the right
+            _art = UIFactory.Icon("Art", _content, null, Top, new Vector2(-230, -205), 190);
+            _levels = UIFactory.Text("Levels", _content, "", 30, UIFactory.Brown, TextAnchor.MiddleLeft, Top, new Vector2(-110, -135), new Vector2(460, 44));
+            _levels.rectTransform.pivot = new Vector2(0, 0.5f);
+            _effect = UIFactory.Text("Effect", _content, "", 24, UIFactory.Brown, TextAnchor.MiddleLeft, Top, new Vector2(-110, -200), new Vector2(460, 70));
+            _effect.rectTransform.pivot = new Vector2(0, 0.5f);
+            UIFactory.Icon("Coin", _content, Art.Get("UI/Icons/icon_coin"), Top, new Vector2(-85, -268), 46);
+            _price = UIFactory.Text("Price", _content, "", 28, UIFactory.Brown, TextAnchor.MiddleLeft, Top, new Vector2(-55, -268), new Vector2(420, 46));
+            _price.rectTransform.pivot = new Vector2(0, 0.5f);
 
             _upgradeNow = UIFactory.Button("UpgradeNow", _content, "UI/Kit/btn_primary_orange", "UPGRADE NOW", 36, Bottom, new Vector2(-170, 70),
                 new Vector2(320, 0), OnUpgradeNow, true);
@@ -59,7 +76,22 @@ namespace IslandTycoon
             _need = _m.SuggestedUpgrade();
             if (_need < 0) { Close(); return; }   // nothing left to upgrade
             UIFactory.SetText(_body, $"Upgrade the {_m.Cfg.Need(_need).buildingName}\n<size=24>{_m.SuggestionReason(_need)}</size>");
+            ShowInfo();
             UIFactory.Open(_modal);
+        }
+
+        /// <summary>Level now -> next, what it brings and what it costs.</summary>
+        protected void ShowInfo()
+        {
+            int lv = _m.Level(_need), next = lv + 1;
+            UIFactory.SetSprite(_art, Art.Building(_m.Cfg, _need, true, false, next));
+            UIFactory.SetText(_levels, $"Level {lv}  →  <b>Level {next}</b>");
+            UIFactory.SetText(_effect, $"Speed x{_m.LevelSpeedAt(lv):0.##} → <color=#2E7D32>x{_m.LevelSpeedAt(next):0.##}</color>\n" +
+                                       $"Guests at once {_m.SlotsAt(lv)} → <color=#2E7D32>{_m.SlotsAt(next)}</color>");
+            int cost = _m.UpgradeCost(_need), missing = _m.CoinsMissingForUpgrade(_need);
+            UIFactory.SetText(_price, missing > 0
+                ? $"{cost} coins   <color=#C0392B><size=22>({missing} missing)</size></color>"
+                : $"{cost} coins   <color=#2E7D32><size=22>(you have {_m.S.coins})</size></color>");
         }
 
         public void Close() => UIFactory.Close(_modal);
