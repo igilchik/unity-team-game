@@ -41,6 +41,7 @@ namespace IslandTycoon
             Section("SCRUM-124 Later and back to the main view", () => SuggestionLater());
             Section("SCRUM-178 Energy reward under the limit", () => EnergyRewardCap());
             Section("SCRUM-130 Area before and after the milestone", () => AreaMilestone());
+            Section("SCRUM-137 Pool unlock after Wave 3", () => PoolUnlock());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -1103,6 +1104,76 @@ namespace IslandTycoon
                 Check(m.Area(ocean) == AreaState.Unlocked && opened.Count == 2 && m.LockedAreas().Count == 0, "Bungalows open after wave 6, nothing locked any more");
             }
             finally { Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-137
+
+        static void PoolUnlock()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_Pool");
+            try
+            {
+                int relax = (int)NeedType.Relax;
+                var shortWave = new WaveConfig { guests = 2, spacing = 0.5f };
+                cfg.waves = new[] { shortWave, shortWave, shortWave,
+                    new WaveConfig { guests = 3, spacing = 4f, weights = new float[] { 0, 0, 0, 1, 0 } } };   // wave 4 wants Relax
+                var m = new GameModel(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var needs = go.AddComponent<NeedsPanel>();
+                needs.Build(m, hud.Root);
+                var screen = go.AddComponent<WaveCompleteView>();
+                screen.Build(m, hud.Root);
+                var panel = go.AddComponent<WorkerPanel>();
+                panel.Build(m, hud.Root, () => relax, d => { }, () => { }, () => { }, () => false);
+                int forSale = 0, bought = 0, activated = 0;
+                m.AreaForSale += n => forSale++;
+                m.AreaPurchased += n => bought++;
+                m.NeedActivated += n => activated++;
+
+                // waves 1-2: Pool locked
+                for (int w = 1; w <= 2; w++)
+                {
+                    PlayWave(m);
+                    Check(!m.IsAreaForSale(relax) && m.Area(relax) == AreaState.Locked, $"after wave {w}: Pool locked");
+                    screen.ClaimButton.onClick.Invoke();
+                }
+                panel.Refresh();
+                Check(panel.InfoText.text.Contains("complete wave 3 (2/3)") && !panel.BuyButton.gameObject.activeSelf, "Pool panel: milestone 2/3, no BUY");
+                Check(!m.IsNeedActive(relax) && !needs.RowVisible(relax), "no Relax before the Pool");
+
+                // wave 3 completes: the Pool is for sale
+                PlayWave(m);
+                Check(m.IsAreaForSale(relax) && forSale == 1 && m.Area(relax) == AreaState.Locked, "after wave 3: Pool for sale");
+                Check(screen.NewAreaText.text.Contains("Pool") && screen.NewAreaText.text.Contains(m.AreaPrice(relax).ToString()), "Wave Complete announces the Pool and its price");
+                screen.ClaimButton.onClick.Invoke();
+
+                // not enough coins
+                m.S.coins = m.AreaPrice(relax) - 1;
+                panel.Refresh();
+                Check(panel.BuyButton.gameObject.activeSelf && !panel.BuyButton.interactable && panel.InfoText.text.Contains("1 coins missing"), "BUY disabled, 1 coin missing");
+                Check(!m.BuyArea(relax) && m.S.coins == m.AreaPrice(relax) - 1 && bought == 0, "Pool not bought without enough coins");
+
+                // buy it from the panel
+                m.S.coins = m.AreaPrice(relax) + 10;
+                panel.Refresh();
+                Check(panel.BuyButton.interactable, "BUY enabled with enough coins");
+                panel.BuyButton.onClick.Invoke();
+                Check(bought == 1 && m.S.coins == 10 && hud.CoinsText.text == "10", "Pool bought, 120 coins taken");
+                Check(m.Area(relax) == AreaState.Unlocked && m.ActiveBuildings().Contains(relax) && m.Level(relax) == 1, "Pool is an active building, level 1");
+                Check(m.IsNeedActive(relax) && m.IsNewNeed(relax) && activated == 1, "Relax need activated");
+                Check(needs.RowVisible(relax) && needs.RowName(relax).Contains("NEW"), "Wave Needs Panel shows Relax as NEW");
+                Check(m.CurrentForecast.Requests(relax) > 0, "the forecast of wave 4 has Relax requests");
+
+                // wave 4: guests ask for Relax at the Pool
+                m.StartWave();
+                Check(m.Stats(relax).requested > 0, "wave 4: guests ask for Relax");
+                for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+                Check(m.Stats(relax).Resolved == m.Stats(relax).requested && m.Stats(relax).served > 0, "the Pool serves the Relax guests");
+                Check(!m.IsNewNeed(relax) && !needs.RowName(relax).Contains("NEW"), "after wave 4 Relax is no longer new");
+            }
+            finally { Dispose(go); Dispose(cfg); }
         }
     }
 }
