@@ -123,6 +123,7 @@ namespace IslandTycoon
                 return;   // any other tap cancels the move
             }
             Selected = need < 0 || Selected == need ? -1 : need;
+            if (need >= 0 && _world != null) _world.SeenArea(need);   // SCRUM-129: a tapped new area is no longer new
         }
 
         /// <summary>MOVE in the worker panel: take a worker out of the selected building.</summary>
