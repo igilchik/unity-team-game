@@ -39,6 +39,8 @@ namespace IslandTycoon
         public event Action<int> AreaForSale;
         /// <summary>The player bought an area (need of its building).</summary>
         public event Action<int> AreaPurchased;
+        /// <summary>A building became one of the active buildings of the resort.</summary>
+        public event Action<int> BuildingActivated;
         /// <summary>A building went one level up (need of the building).</summary>
         public event Action<int> BuildingUpgraded;
         /// <summary>Coins were spent (amount).</summary>
@@ -156,6 +158,28 @@ namespace IslandTycoon
             return opened;
         }
 
+        /// <summary>
+        /// SCRUM-134: a bought building (the Pool) joins the active buildings: open, level 1, and a free
+        /// worker goes there at once if the resort has one.
+        /// </summary>
+        void AddToActiveBuildings(int need)
+        {
+            var b = B(need);
+            b.forSale = false;
+            b.unlocked = true;
+            b.level = Math.Max(1, b.level);
+            if (FreeWorkers > 0 && b.workers == 0) b.workers++;
+            BuildingActivated?.Invoke(need);
+        }
+
+        /// <summary>Buildings that serve guests now (open), in NeedType order.</summary>
+        public List<int> ActiveBuildings()
+        {
+            var list = new List<int>();
+            for (int n = 0; n < Needs.Count; n++) if (B(n).exists && B(n).unlocked) list.Add(n);
+            return list;
+        }
+
         /// <summary>Coins the area costs (0 = it opens by itself), SCRUM-133.</summary>
         public int AreaPrice(int need)
         {
@@ -176,9 +200,7 @@ namespace IslandTycoon
         public bool BuyArea(int need)
         {
             if (!CanBuyArea(need) || !SpendCoins(AreaPrice(need))) return false;
-            var b = B(need);
-            b.forSale = false;
-            b.unlocked = true;
+            AddToActiveBuildings(need);
             AreaPurchased?.Invoke(need);
             AreaUnlocked?.Invoke(need);
             UpdateForecast();
