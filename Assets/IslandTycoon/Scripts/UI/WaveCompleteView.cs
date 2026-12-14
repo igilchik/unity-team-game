@@ -162,8 +162,9 @@ namespace IslandTycoon
             UIFactory.SetText(_reward[0], "+" + r.reward.coins);
             UpdateEnergyReward(r);
             var names = new System.Collections.Generic.List<string>();
-            foreach (var a in r.unlockedAreas) names.Add(_m.Cfg.Need(a).buildingName);
-            UIFactory.SetText(_newArea, names.Count > 0 ? "NEW AREA UNLOCKED: " + string.Join(", ", names) : "");
+            foreach (var a in r.unlockedAreas)
+                names.Add(_m.AreaPrice(a) > 0 ? $"{_m.Cfg.Need(a).buildingName} (buy for {_m.AreaPrice(a)} coins)" : _m.Cfg.Need(a).buildingName);
+            UIFactory.SetText(_newArea, names.Count > 0 ? "NEW AREA: " + string.Join(", ", names) : "");
             UIFactory.SetText(_reward[2], "+" + r.reward.resortValue);
             UpdateClaimButton();
 
