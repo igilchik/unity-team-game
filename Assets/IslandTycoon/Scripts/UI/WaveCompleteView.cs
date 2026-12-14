@@ -34,6 +34,7 @@ namespace IslandTycoon
         readonly Text[] _rowCount = new Text[Needs.Count];
         readonly Text[] _rowState = new Text[Needs.Count];
         const float RowTop = -390, RowStep = 44;
+        Text _newArea;
         static readonly Color StarOff = new Color(0.25f, 0.25f, 0.25f, 0.45f);
         Button _continue;
         int _shownFor = -1;   // wave number the screen was already opened for
@@ -46,6 +47,7 @@ namespace IslandTycoon
         public Image SatisfactionFace => _face;
         public Text CoinsReward => _reward[0];
         public Text EnergyReward => _reward[1];
+        public Text NewAreaText => _newArea;
         public Text ValueReward => _reward[2];
         public bool RowVisible(int need) => _rowName[need].gameObject.activeSelf;
         public string RowCount(int need) => _rowCount[need].text;
@@ -70,6 +72,8 @@ namespace IslandTycoon
                 _stars[i] = UIFactory.Icon("Star" + i, _content, Art.Get("UI/Icons/icon_resort_value"), Top,
                     new Vector2((i - 1) * 140, i == 1 ? -78 : -90), i == 1 ? 132 : 112);
             _summary = UIFactory.Label("Rating", _content, "", 36, UIFactory.Brown, Top, new Vector2(0, -168), new Vector2(820, 52));
+            // SCRUM-132: an area opened by this wave (e.g. the Pool after Wave 3)
+            _newArea = UIFactory.Label("NewArea", _content, "", 30, UIFactory.Green, Top, new Vector2(0, -588), new Vector2(820, 44));
 
             // reached satisfaction: smiley + percent
             _face = UIFactory.Icon("Face", _content, null, Top, new Vector2(-170, -232), 64);
@@ -157,6 +161,9 @@ namespace IslandTycoon
 
             UIFactory.SetText(_reward[0], "+" + r.reward.coins);
             UpdateEnergyReward(r);
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var a in r.unlockedAreas) names.Add(_m.Cfg.Need(a).buildingName);
+            UIFactory.SetText(_newArea, names.Count > 0 ? "NEW AREA UNLOCKED: " + string.Join(", ", names) : "");
             UIFactory.SetText(_reward[2], "+" + r.reward.resortValue);
             UpdateClaimButton();
 

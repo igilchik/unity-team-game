@@ -1004,7 +1004,7 @@ namespace IslandTycoon
             S.satisfaction = WaveSatisfaction();
             S.phase = GamePhase.WaveComplete;
             LastResult = MakeResult();   // the results screen reads this snapshot
-            UnlockReachedAreas();        // SCRUM-128: a completed milestone opens its area at once
+            LastResult.unlockedAreas = UnlockReachedAreas();   // SCRUM-128/132: a completed milestone opens its area at once
             WaveEnded?.Invoke();
         }
 
