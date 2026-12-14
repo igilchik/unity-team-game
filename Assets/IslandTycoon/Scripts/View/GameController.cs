@@ -41,6 +41,8 @@ namespace IslandTycoon
         NeedsPanel _needs;
         WorkerPanel _workers;
         WaveCompleteView _waveComplete;
+        ForecastPanel _forecast;
+        UpgradeSuggestionView _suggestion;
 
         void Awake()
         {
@@ -65,6 +67,15 @@ namespace IslandTycoon
             _workers.Build(Model, _hud.Root, () => Selected, MoveWorker, () => SelectBuilding(-1),
                 StartTransfer, () => TransferFrom >= 0);
 
+            // SCRUM-29: forecast of the next wave on the right edge
+            _forecast = _hud.gameObject.AddComponent<ForecastPanel>();
+            _forecast.Build(Model, _hud.Root);
+
+            // SCRUM-118: upgrade suggestion between waves
+            _suggestion = _hud.gameObject.AddComponent<UpgradeSuggestionView>();
+            _suggestion.Build(Model, _hud.Root);
+            _suggestion.LaterPressed += ReturnToMainView;   // SCRUM-124
+
             // SCRUM-94: results of the finished wave, above all other HUD panels
             _waveComplete = _hud.gameObject.AddComponent<WaveCompleteView>();
             _waveComplete.Build(Model, _hud.Root);
@@ -78,6 +89,21 @@ namespace IslandTycoon
         void OnPlay() => Rig.Reset();
 
         // ------------------------------------------------------------------ commands from the UI
+
+        /// <summary>
+        /// SCRUM-124: back to the main island view after LATER: no building panel, no worker move
+        /// in progress, the camera shows the whole island; START WAVE and the forecast stay on screen.
+        /// </summary>
+        public void ReturnToMainView()
+        {
+            Selected = -1;
+            TransferFrom = -1;
+            Rig.Reset();
+            Model.NotifyChanged();
+        }
+
+        /// <summary>The main island view is on screen: no modal, no building panel, no move in progress.</summary>
+        public bool InMainView => Selected < 0 && TransferFrom < 0 && !_suggestion.IsOpen && !_waveComplete.IsOpen;
 
         /// <summary>START WAVE button.</summary>
         public void StartWave() => Model.StartWave();

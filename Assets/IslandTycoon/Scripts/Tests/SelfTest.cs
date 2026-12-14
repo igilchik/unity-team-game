@@ -33,6 +33,12 @@ namespace IslandTycoon
             Section("SCRUM-86 Moving workers costs no currency", () => FreeMoves(cfg));
             Section("SCRUM-92 Building performance with and without a worker", () => WorkerPerformance());
             Section("SCRUM-100 Wave Complete screen shows the finished wave", () => WaveCompleteScreen());
+            Section("SCRUM-108 Resource update and Claim Rewards", () => ResourceUpdate());
+            Section("SCRUM-71 All 8 waves", () => AllWaves());
+            Section("SCRUM-116 Upgrade with enough and not enough coins", () => UpgradeCoins());
+            Section("SCRUM-32 Forecast for every wave", () => ForecastWaves());
+            Section("SCRUM-123 Upgrade Now on the suggestion screen", () => SuggestionUpgradeNow());
+            Section("SCRUM-124 Later and back to the main view", () => SuggestionLater());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -622,6 +628,371 @@ namespace IslandTycoon
                     Check(screen2.RowState(rooms) == "worked well", "calm wave: Hotel worked well");
                 }
                 finally { Dispose(calm); }
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-108
+
+        static void ResourceUpdate()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_Resources");
+            try
+            {
+                var m = new GameModel(cfg);
+                int coinsEv = 0, energyEv = 0, valueEv = 0, claimEv = 0;
+                m.CoinsAdded += a => coinsEv++;
+                m.EnergyAdded += a => energyEv++;
+                m.ResortValueChanged += d => valueEv++;
+                m.RewardsClaimed += r => claimEv++;
+
+                // single resources
+                int c0 = m.S.coins;
+                Check(m.AddCoins(15) == 15 && m.S.coins == c0 + 15 && coinsEv == 1, "AddCoins adds coins");
+                Check(m.AddCoins(0) == 0 && m.AddCoins(-7) == 0 && m.S.coins == c0 + 15 && coinsEv == 1, "0 or negative coins change nothing");
+
+                int e0 = m.S.energy;
+                Check(m.AddEnergy(2) == 2 && m.S.energy == e0 + 2 && energyEv == 1, "AddEnergy adds energy");
+                int added = m.AddEnergy(1000);
+                Check(m.S.energy == m.MaxEnergy && added == m.MaxEnergy - (e0 + 2), "energy stops at MaxEnergy");
+                Check(m.AddEnergy(5) == 0 && m.S.energy == m.MaxEnergy, "full energy gets nothing more");
+
+                Check(m.AddResortValue(40) == 40 && m.S.resortValue == 40, "AddResortValue raises the value");
+                Check(m.AddResortValue(-100) == -40 && m.S.resortValue == 0, "Resort Value never drops below 0");
+                Check(valueEv == 2, "Resort Value changes are reported");
+
+                // claim the rewards of a real wave
+                cfg.waves = new[] { new WaveConfig { guests = 3, spacing = 20f, weights = new float[] { 1, 0, 0, 0, 0 } } };
+                var w = new GameModel(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(w);
+                var screen = go.AddComponent<WaveCompleteView>();
+                screen.Build(w, hud.Root);
+                int claims = 0;
+                w.RewardsClaimed += r => claims++;
+                Check(!w.CanClaimRewards && !w.ClaimRewards(), "nothing to claim before a wave");
+
+                w.StartWave();
+                for (int i = 0; i < 50; i++) w.Tick(0.1f);
+                Check(!w.ClaimRewards(), "nothing to claim during the wave");
+                for (int i = 0; i < 5000 && !w.WaveComplete; i++) w.Tick(0.1f);
+
+                var res = w.LastResult;
+                var calc = RewardCalculator.Calculate(cfg, res.stats, res.satisfaction, 0);
+                Check(calc.coins == res.reward.coins && calc.energy == res.reward.energy && calc.resortValue == res.reward.resortValue,
+                    "RewardCalculator gives the same reward from the wave's numbers");
+                Check(res.reward.coins > 0 && res.reward.energy > 0 && res.reward.resortValue > 0, "a good wave earns coins, energy and resort value");
+
+                int coins = w.S.coins, energy = w.S.energy, value = w.S.resortValue;
+                Check(w.CanClaimRewards && screen.ClaimButton.interactable, "rewards can be claimed on the Wave Complete screen");
+                screen.ClaimButton.onClick.Invoke();
+                Check(w.S.coins == coins + res.reward.coins, "Claim adds the Coins");
+                Check(w.S.energy == Mathf.Min(w.MaxEnergy, energy + res.reward.energy), "Claim adds the Energy");
+                Check(w.S.resortValue == value + res.reward.resortValue, "Claim updates the Resort Value");
+                Check(hud.CoinsText.text == w.S.coins.ToString() && hud.EnergyText.text == w.S.energy.ToString()
+                      && hud.ValueText.text == w.S.resortValue.ToString(), "HUD shows the new resources");
+                Check(!screen.IsOpen && claims == 1, "screen closes after the claim");
+
+                // the same reward only once
+                int c1 = w.S.coins, e1 = w.S.energy, v1 = w.S.resortValue;
+                Check(!w.ClaimRewards() && w.RewardsAlreadyClaimed && !w.CanClaimRewards, "second claim is refused");
+                screen.Claim();
+                Check(w.S.coins == c1 && w.S.energy == e1 && w.S.resortValue == v1 && claims == 1, "a second press adds nothing");
+                Check(!screen.ClaimButton.interactable && screen.ClaimButton.GetComponentInChildren<UnityEngine.UI.Text>().text == "CLAIMED",
+                    "button shows CLAIMED and is disabled");
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-71
+
+        /// <summary>Plays Wave 1 to Wave 8 one after another with the default config.</summary>
+        static void AllWaves()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            try
+            {
+                var m = new GameModel(cfg);
+                Check(cfg.WaveCount == 8 && m.TotalWaves == 8, "the game has 8 predefined waves");
+                Check(!m.CanGoToNextWave && !m.NextWave(), "no next wave before the first one is played");
+                int relax = (int)NeedType.Relax, ocean = (int)NeedType.OceanView;
+                int lastGuests = 0;
+
+                for (int w = 0; w < 8; w++)
+                {
+                    var wc = cfg.Wave(w);
+                    Check(m.WaveNumber == w + 1 && m.CanStartWave, $"wave {w + 1} waits for START WAVE");
+                    Check(m.IsNeedActive(relax) == (w >= 3), $"wave {w + 1}: Pool {(w >= 3 ? "open" : "locked")}");
+                    Check(m.IsNeedActive(ocean) == (w >= 6), $"wave {w + 1}: Bungalows {(w >= 6 ? "open" : "locked")}");
+
+                    Check(m.StartWave(), $"wave {w + 1} starts");
+                    Check(m.S.plans.Count == wc.guests && wc.guests >= lastGuests, $"wave {w + 1}: {wc.guests} guests, not fewer than before");
+                    lastGuests = wc.guests;
+                    bool needsOk = true, activeOk = true;
+                    int requests = 0;
+                    foreach (var p in m.S.plans)
+                    {
+                        int want = Mathf.Min(Mathf.Max(1, wc.minNeeds), m.OpenBuildings);
+                        if (p.needs.Count < want || p.needs.Count > Mathf.Max(wc.minNeeds, wc.maxNeeds)) needsOk = false;
+                        foreach (var n in p.needs) { if (!m.IsNeedActive(n)) activeOk = false; requests++; }
+                    }
+                    Check(needsOk, $"wave {w + 1}: {wc.minNeeds}-{wc.maxNeeds} needs per guest");
+                    Check(activeOk, $"wave {w + 1}: guests ask only for open buildings");
+                    int sum = 0;
+                    foreach (var st in m.S.stats) sum += st.requested;
+                    Check(sum == requests, $"wave {w + 1}: {requests} requests counted");
+
+                    for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+                    Check(m.WaveComplete && m.LastResult != null && m.LastResult.wave == w + 1, $"wave {w + 1} completes");
+                    Check(m.AllGuestsDone || m.S.guests.Count == 0, $"wave {w + 1}: every guest served or gone");
+                    Check(!m.NextWave(), $"wave {w + 1}: next wave waits for Claim Rewards");
+                    Check(m.ClaimRewards() && m.NextWave(), $"wave {w + 1}: claim and go on");
+                    Check(m.CompletedWaves == w + 1, $"{w + 1} wave(s) completed");
+                }
+
+                // after the predefined waves the last one repeats
+                Check(m.WaveNumber == 9 && m.CanStartWave, "wave 9 is ready");
+                Check(m.StartWave() && m.S.plans.Count == cfg.Wave(7).guests, "wave 9 repeats the setup of wave 8");
+            }
+            finally { Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-116
+
+        static void UpgradeCoins()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_Upgrade");
+            try
+            {
+                int bar = (int)NeedType.Drinks, relax = (int)NeedType.Relax;
+                var m = new GameModel(cfg);
+                int upgrades = 0, spent = 0;
+                m.BuildingUpgraded += n => upgrades++;
+                m.CoinsSpent += c => spent += c;
+
+                Check(m.Level(bar) == 1 && m.MaxLevel == 3, "buildings start at level 1 of 3");
+                int cost1 = m.UpgradeCost(bar);
+                Check(cost1 == cfg.Need(bar).upgradeCostBase, $"level 2 of the Bar costs {cost1} coins");
+
+                // not enough coins: nothing changes
+                m.S.coins = cost1 - 1;
+                Check(!m.HasCoinsForUpgrade(bar) && !m.CanUpgrade(bar) && m.CoinsMissingForUpgrade(bar) == 1, "1 coin missing is detected");
+                Check(m.UpgradeBlockReason(bar).Contains("Not enough coins"), "the reason says coins are missing");
+                float speed1 = m.Speed(bar);
+                Check(!m.Upgrade(bar), "upgrade refused without enough coins");
+                Check(m.S.coins == cost1 - 1 && m.Level(bar) == 1 && upgrades == 0 && spent == 0, "coins and level stay the same");
+                Check(Mathf.Approximately(m.Speed(bar), speed1), "service stays the same");
+
+                // exactly enough coins: upgrade, coins down to 0
+                m.S.coins = cost1;
+                int slots1 = m.Slots(bar);
+                Check(m.CanUpgrade(bar) && m.UpgradeBlockReason(bar) == null, "exactly enough coins allow the upgrade");
+                Check(m.Upgrade(bar), "upgrade to level 2");
+                Check(m.S.coins == 0 && spent == cost1 && upgrades == 1 && m.Level(bar) == 2, "price taken, level 2");
+                Check(m.Speed(bar) > speed1 && m.Slots(bar) > slots1, "level 2 serves faster and more guests at once");
+                Check(m.ServiceTime(bar) < cfg.Need(bar).baseServiceTime, "a guest is served in less time");
+
+                // the next level costs more
+                int cost2 = m.UpgradeCost(bar);
+                Check(cost2 > cost1, $"level 3 costs more ({cost2} coins)");
+                m.S.coins = cost2 + 10;
+                Check(m.Upgrade(bar) && m.S.coins == 10 && m.Level(bar) == 3, "upgrade to level 3 leaves the rest of the coins");
+
+                // highest level
+                m.S.coins = 100000;
+                Check(m.IsMaxLevel(bar) && m.UpgradeCost(bar) == -1 && !m.CanUpgrade(bar) && !m.Upgrade(bar), "no upgrade past level 3");
+                Check(m.S.coins == 100000 && upgrades == 2, "a refused upgrade takes nothing");
+
+                // a locked area cannot be upgraded
+                Check(!m.CanUpgrade(relax) && m.UpgradeBlockReason(relax) == "Area is locked", "locked Pool cannot be upgraded");
+
+                // upgrade from the building panel
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var panel = go.AddComponent<WorkerPanel>();
+                int food = (int)NeedType.Food;
+                panel.Build(m, hud.Root, () => food, d => { }, () => { }, () => { }, () => false);
+                m.S.coins = 0;
+                panel.Refresh();
+                Check(panel.TitleText.text.Contains("Lv 1/3"), "panel shows the level");
+                Check(!panel.UpgradeButton.interactable, "UPGRADE is disabled without coins");
+                m.S.coins = m.UpgradeCost(food);
+                panel.Refresh();
+                Check(panel.UpgradeButton.interactable, "UPGRADE is enabled with enough coins");
+                panel.UpgradeButton.onClick.Invoke();
+                Check(m.Level(food) == 2 && m.S.coins == 0 && panel.TitleText.text.Contains("Lv 2/3"), "UPGRADE in the panel upgrades the Restaurant");
+                Check(hud.CoinsText.text == "0", "HUD shows the coins after the upgrade");
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-32
+
+        /// <summary>The forecast of Wave 1 to Wave 8 matches the wave that really comes.</summary>
+        static void ForecastWaves()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_Forecast");
+            try
+            {
+                var m = new GameModel(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var panel = go.AddComponent<ForecastPanel>();
+                panel.Build(m, hud.Root);
+                int updates = 0;
+                m.ForecastUpdated += f => updates++;
+
+                for (int w = 0; w < 8; w++)
+                {
+                    var f = m.CurrentForecast;
+                    Check(f.wave == w + 1 && ReferenceEquals(f, m.CurrentForecast), $"wave {w + 1}: forecast ready (and cached)");
+                    Check(panel.IsVisible && panel.Shown == f && panel.Header.text == $"NEXT: WAVE {w + 1}", $"wave {w + 1}: panel shows the forecast");
+                    Check(f.guests == cfg.Wave(w).guests && panel.GuestsText.text.StartsWith(f.guests + " guests"), $"wave {w + 1}: {f.guests} guests forecast");
+
+                    bool sorted = true;
+                    for (int i = 1; i < f.needs.Count; i++) if (f.needs[i].requests > f.needs[i - 1].requests) sorted = false;
+                    Check(sorted && f.TopNeed == (f.needs.Count > 0 ? f.needs[0].need : -1), $"wave {w + 1}: most wanted need first");
+
+                    bool rows = true;
+                    for (int n = 0; n < Needs.Count; n++)
+                    {
+                        bool want = f.Requests(n) > 0;
+                        if (panel.RowVisible(n) != want) rows = false;
+                        if (want && (panel.RowCount(n) != "x" + f.Requests(n) || !m.IsNeedActive(n))) rows = false;
+                    }
+                    Check(rows, $"wave {w + 1}: a row with x N for every forecast need, only open buildings");
+
+                    m.StartWave();
+                    Check(!panel.IsVisible, $"wave {w + 1}: forecast hidden during the wave");
+                    bool same = m.S.plans.Count == f.guests;
+                    int total = 0;
+                    for (int n = 0; n < Needs.Count; n++) { total += m.Stats(n).requested; if (m.Stats(n).requested != f.Requests(n)) same = false; }
+                    Check(same && total == f.totalRequests, $"wave {w + 1}: the real wave has exactly the forecast requests ({total})");
+
+                    for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+                    int before = updates;
+                    Check(m.ClaimRewards() && m.NextWave(), $"wave {w + 1}: done, next wave");
+                    Check(updates == before + 1 && m.CurrentForecast.wave == w + 2, $"forecast updated for wave {w + 2}");
+                }
+
+                // an opened area changes the forecast: Pool needs appear from wave 4
+                var m2 = new GameModel(cfg);
+                bool poolBefore = false;
+                for (int w = 0; w < 3; w++)
+                {
+                    if (m2.CurrentForecast.Requests((int)NeedType.Relax) > 0) poolBefore = true;
+                    m2.StartWave();
+                    for (int i = 0; i < 30000 && !m2.WaveComplete; i++) m2.Tick(0.1f);
+                    m2.ClaimRewards(); m2.NextWave();
+                }
+                Check(!poolBefore, "no Pool requests while the Pool is locked");
+                Check(m2.IsNeedActive((int)NeedType.Relax) && m2.CurrentForecast.Requests((int)NeedType.Relax) > 0, "wave 4 forecast includes the opened Pool");
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-123
+
+        /// <summary>Plays one wave with a rush at the Restaurant, claims the rewards and returns the model.</summary>
+        static GameModel PlayRushAtFood(GameConfig cfg)
+        {
+            cfg.patience = 6f;
+            cfg.waves = new[]
+            {
+                new WaveConfig { guests = 8, spacing = 0.2f, weights = new float[] { 0, 0, 1, 0, 0 } },
+                new WaveConfig { guests = 5, spacing = 3f },
+            };
+            var m = new GameModel(cfg);
+            m.StartWave();
+            for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+            return m;
+        }
+
+        static void SuggestionUpgradeNow()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_SuggestionNow");
+            try
+            {
+                int food = (int)NeedType.Food;
+                var m = PlayRushAtFood(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var view = go.AddComponent<UpgradeSuggestionView>();
+                view.Build(m, hud.Root);
+                Check(!view.IsOpen, "no suggestion before the next wave is ready");
+                Check(m.LastResult.stats[food].failed > 0, "the rush lost guests at the Restaurant");
+
+                int upgraded = -1;
+                view.UpgradeNowPressed += n => upgraded = n;
+                m.S.coins = 0;
+                m.ClaimRewards();
+                m.S.coins = 0;   // claimed coins are not enough on purpose
+                m.NextWave();
+                Check(m.SuggestedUpgrade() == food, "the Restaurant with lost guests is recommended");
+                Check(view.IsOpen && view.SuggestedNeed == food, "suggestion opens for the Restaurant");
+                Check(view.BodyText.text.Contains(cfg.Need(food).buildingName) && view.BodyText.text.Contains("guest"), "screen names the building and the reason");
+                Check(view.LevelsText.text.Contains("Level 1") && view.LevelsText.text.Contains("Level 2"), "screen shows level 1 -> 2");
+                Check(view.PriceText.text.Contains(m.UpgradeCost(food).ToString()) && view.PriceText.text.Contains("missing"), "price and missing coins shown");
+
+                // without coins UPGRADE NOW does nothing
+                Check(!view.UpgradeNowButton.interactable, "UPGRADE NOW disabled without coins");
+                view.PressUpgradeNow();
+                Check(view.IsOpen && m.Level(food) == 1 && upgraded == -1, "no upgrade, screen stays open");
+
+                // with coins it upgrades through the upgrade system
+                int cost = m.UpgradeCost(food);
+                m.S.coins = cost + 5;
+                view.Open();
+                Check(view.UpgradeNowButton.interactable, "UPGRADE NOW enabled with enough coins");
+                float speed = m.Speed(food);
+                view.UpgradeNowButton.onClick.Invoke();
+                Check(m.Level(food) == 2 && m.S.coins == 5 && upgraded == food, "Restaurant upgraded, price taken");
+                Check(m.Speed(food) > speed && m.Slots(food) == m.SlotsAt(2), "level 2 service is active");
+                Check(!view.IsOpen && hud.CoinsText.text == "5", "screen closed, HUD shows the coins");
+            }
+            finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-124
+
+        static void SuggestionLater()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            var go = new GameObject("SelfTest_SuggestionLater");
+            try
+            {
+                var m = PlayRushAtFood(cfg);
+                var hud = go.AddComponent<HudView>();
+                hud.Build(m);
+                var forecast = go.AddComponent<ForecastPanel>();
+                forecast.Build(m, hud.Root);
+                var view = go.AddComponent<UpgradeSuggestionView>();
+                view.Build(m, hud.Root);
+                int later = 0;
+                view.LaterPressed += () => later++;
+
+                m.ClaimRewards();
+                m.NextWave();
+                Check(view.IsOpen, "suggestion offered for wave 2");
+                int coins = m.S.coins, level = m.Level((int)NeedType.Food);
+
+                view.LaterButton.onClick.Invoke();
+                Check(!view.IsOpen && later == 1 && view.PutOff, "LATER closes the suggestion");
+                Check(m.S.coins == coins && m.Level((int)NeedType.Food) == level, "LATER upgrades nothing");
+                Check(m.CanStartWave && forecast.IsVisible, "main view: START WAVE and the forecast are ready");
+                view.Open();
+                Check(!view.IsOpen, "not offered again before the next wave");
+
+                // next wave: offered again
+                m.StartWave();
+                for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+                m.ClaimRewards();
+                m.NextWave();
+                Check(view.IsOpen && !view.PutOff, "offered again after the next wave");
             }
             finally { Dispose(go); Dispose(cfg); }
         }

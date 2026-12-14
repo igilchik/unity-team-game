@@ -14,6 +14,7 @@ namespace IslandTycoon
     /// SCRUM-84: a building left without a worker says so.
     /// SCRUM-90: shows how fast the building serves with its current workers.
     /// SCRUM-91: during the wave the time left of the current guest and the queue wait follow every worker move.
+    /// SCRUM-115: shows the building level and an UPGRADE button with the price (disabled without enough coins).
     /// </summary>
     public class WorkerPanel : MonoBehaviour
     {
@@ -26,7 +27,8 @@ namespace IslandTycoon
         RectTransform _panel;
         Image _icon;
         Text _title, _info, _workers, _free;
-        Button _minus, _plus, _moveTo;
+        Button _minus, _plus, _moveTo, _upgrade;
+        Text _upgradeLabel;
         int _shown = -2;
 
         public RectTransform Panel => _panel;
@@ -36,6 +38,8 @@ namespace IslandTycoon
         public Button Minus => _minus;
         public Button Plus => _plus;
         public Button MoveTo => _moveTo;
+        public Button UpgradeButton => _upgrade;
+        public Text TitleText => _title;
 
         /// <summary>
         /// selected: building shown (-1 = none); move(delta): -1 / +1 worker for it; close: deselect;
@@ -52,7 +56,7 @@ namespace IslandTycoon
             _transferring = transferring ?? (() => false);
             var bottom = new Vector2(0.5f, 0); var left = new Vector2(0, 0.5f); var tl = new Vector2(0, 1); var bl = new Vector2(0, 0);
 
-            var content = UIFactory.Frame("WorkerPanel", root, bottom, new Vector2(0, 10), new Vector2(900, 300), out _panel, 78f);
+            var content = UIFactory.Frame("WorkerPanel", root, bottom, new Vector2(0, 10), new Vector2(1100, 300), out _panel, 78f);
             _icon = UIFactory.Icon("Icon", content, null, left, new Vector2(72, 10), 130);
             _title = UIFactory.Text("Title", content, "", 38, UIFactory.Brown, TextAnchor.MiddleLeft, tl, new Vector2(160, -26), new Vector2(560, 56));
             _title.rectTransform.pivot = new Vector2(0, 0.5f);
@@ -67,6 +71,10 @@ namespace IslandTycoon
 
             _moveTo = UIFactory.Button("MoveTo", content, "UI/Kit/btn_secondary_teal", "MOVE", 30, new Vector2(1, 1), new Vector2(-84, -88),
                 new Vector2(160, 0), () => { _startTransfer?.Invoke(); Refresh(); }, true);
+
+            _upgrade = UIFactory.Button("Upgrade", content, "UI/Kit/btn_primary_orange", "UPGRADE", 24, new Vector2(1, 0), new Vector2(-115, 50),
+                new Vector2(210, 0), () => { _m.Upgrade(_selected()); Refresh(); }, true);
+            _upgradeLabel = _upgrade.GetComponentInChildren<Text>();
 
             UIFactory.IconButton("Close", _panel, "UI/Icons/icon_close", "X", new Vector2(1, 1), new Vector2(-6, -6), new Vector2(84, 84), () => _close?.Invoke(), true);
             _panel.gameObject.SetActive(false);
@@ -109,10 +117,15 @@ namespace IslandTycoon
             UIFactory.SetActive(_workers, b.unlocked);
             UIFactory.SetActive(_free, b.unlocked);
             UIFactory.SetActive(_moveTo, b.unlocked && _startTransfer != null && b.workers > 0 && !_transferring());
+            UIFactory.SetActive(_upgrade, b.unlocked && !_transferring());
 
             if (b.unlocked)
             {
-                UIFactory.SetText(_title, nc.buildingName);
+                UIFactory.SetText(_title, $"{nc.buildingName}  <size=26><color=#8A5A2B>Lv {_m.Level(n)}/{_m.MaxLevel}</color></size>");
+                int cost = _m.UpgradeCost(n);
+                if (_upgradeLabel != null)
+                    UIFactory.SetText(_upgradeLabel, cost < 0 ? "MAX LEVEL" : $"UPGRADE\n<size=20>{cost} coins</size>");
+                _upgrade.interactable = _m.CanUpgrade(n);
                 string info;
                 if (_transferring()) info = "<color=#1E7B74>Tap the building that gets the worker</color>";
                 else

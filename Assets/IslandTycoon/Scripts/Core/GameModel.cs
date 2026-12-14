@@ -23,6 +23,22 @@ namespace IslandTycoon
         public event Action<int> WorkersMoved;
         /// <summary>A building received a worker (assigned or moved in); its state is already updated.</summary>
         public event Action<int> BuildingStaffed;
+        /// <summary>Coins were added to the player (amount added).</summary>
+        public event Action<int> CoinsAdded;
+        /// <summary>Energy was added to the player (amount really added).</summary>
+        public event Action<int> EnergyAdded;
+        /// <summary>Resort Value changed (by how much).</summary>
+        public event Action<int> ResortValueChanged;
+        /// <summary>The player claimed the rewards of the finished wave.</summary>
+        public event Action<WaveReward> RewardsClaimed;
+        /// <summary>The resort moved to the next wave and waits for START WAVE.</summary>
+        public event Action NextWaveReady;
+        /// <summary>A locked area opened (need of its building).</summary>
+        public event Action<int> AreaUnlocked;
+        /// <summary>A building went one level up (need of the building).</summary>
+        public event Action<int> BuildingUpgraded;
+        /// <summary>Coins were spent (amount).</summary>
+        public event Action<int> CoinsSpent;
 
         public GameModel(GameConfig cfg)
         {
@@ -71,6 +87,10 @@ namespace IslandTycoon
         public bool WaveComplete => S.phase == GamePhase.WaveComplete;
         /// <summary>1-based number of the next / current wave.</summary>
         public int WaveNumber => S.waveIndex + 1;
+        /// <summary>Number of predefined waves of the game (SCRUM-67).</summary>
+        public int TotalWaves => Cfg.WaveCount;
+        /// <summary>Config of the current wave.</summary>
+        public WaveConfig CurrentWave => Cfg.Wave(S.waveIndex);
         public BuildingState B(int need) => S.buildings[need];
         public BuildingState B(NeedType need) => S.buildings[(int)need];
         public bool Exists(int need) => B(need).exists;
@@ -96,6 +116,148 @@ namespace IslandTycoon
             get { int n = 0; for (int i = 0; i < S.buildings.Count; i++) if (IsUnstaffed(i)) n++; return n; }
         }
 
+        // ------------------------------------------------------------------ building levels
+
+        /// <summary>Highest building level (SCRUM-110).</summary>
+        public int MaxLevel => Math.Max(1, Cfg.maxBuildingLevel);
+
+        /// <summary>Current level of a building, 1..MaxLevel (0 for a building the island does not have).</summary>
+        public int Level(int need) => B(need).exists ? Math.Max(1, Math.Min(B(need).level, MaxLevel)) : 0;
+
+        /// <summary>The building already has the highest level.</summary>
+        public bool IsMaxLevel(int need) => Level(need) >= MaxLevel;
+
+        /// <summary>
+        /// Coins for the next level of a building (SCRUM-111): upgradeCostBase of its need times the
+        /// multiplier of the current level. -1 when there is no next level (highest level or no building).
+        /// </summary>
+        public int UpgradeCost(int need)
+        {
+            if (!B(need).exists || IsMaxLevel(need)) return -1;
+            var mult = Cfg.upgradeCostMultiplier;
+            float k = mult == null || mult.Length == 0 ? 1f : mult[Math.Min(Level(need) - 1, mult.Length - 1)];
+            return Math.Max(1, (int)Math.Round(Math.Max(0, Cfg.Need(need).upgradeCostBase) * k));
+        }
+
+        /// <summary>The player has enough Coins for the next level of the building (SCRUM-112).</summary>
+        public bool HasCoinsForUpgrade(int need)
+        {
+            int cost = UpgradeCost(need);
+            return cost > 0 && S.coins >= cost;
+        }
+
+        /// <summary>Coins still missing for the next level (0 when the player can pay it).</summary>
+        public int CoinsMissingForUpgrade(int need)
+        {
+            int cost = UpgradeCost(need);
+            return cost <= 0 ? 0 : Math.Max(0, cost - S.coins);
+        }
+
+        /// <summary>
+        /// The building can be upgraded now: it is open, not at the highest level and the player
+        /// has enough Coins.
+        /// </summary>
+        public bool CanUpgrade(int need) => B(need).exists && B(need).unlocked && !IsMaxLevel(need) && HasCoinsForUpgrade(need);
+
+        /// <summary>Why a building cannot be upgraded (null when it can).</summary>
+        public string UpgradeBlockReason(int need)
+        {
+            if (!B(need).exists) return "No building here";
+            if (!B(need).unlocked) return "Area is locked";
+            if (IsMaxLevel(need)) return "Highest level";
+            int missing = CoinsMissingForUpgrade(need);
+            return missing > 0 ? $"Not enough coins ({missing} missing)" : null;
+        }
+
+        /// <summary>
+        /// Upgrade of a building (SCRUM-113): checks CanUpgrade, takes the price from the player's Coins
+        /// and only then raises the level. Nothing changes when the check fails.
+        /// </summary>
+        public bool Upgrade(int need)
+        {
+            if (!CanUpgrade(need)) return false;
+            int cost = UpgradeCost(need);
+            if (!SpendCoins(cost)) return false;
+            RaiseLevel(need);
+            UpdateNeedProcessing(need);   // faster service and free slots count at once
+            BuildingUpgraded?.Invoke(need);
+            Changed?.Invoke();
+            return true;
+        }
+
+        /// <summary>Takes Coins from the player; refused (nothing taken) when he has fewer.</summary>
+        public bool SpendCoins(int amount)
+        {
+            if (amount <= 0 || S.coins < amount) return false;
+            S.coins -= amount;
+            CoinsSpent?.Invoke(amount);
+            return true;
+        }
+
+        /// <summary>
+        /// SCRUM-119: building recommended for an upgrade, -1 when none can be upgraded.
+        /// Candidates are open buildings below the highest level. Each gets a score from the last wave
+        /// (lost guests count most, then slow service) plus the demand of the coming wave; the highest
+        /// score wins, a tie goes to the cheaper upgrade.
+        /// </summary>
+        public int SuggestedUpgrade()
+        {
+            var last = LastResult;
+            var forecast = CurrentForecast;
+            int best = -1;
+            float bestScore = float.MinValue;
+            for (int n = 0; n < Needs.Count; n++)
+            {
+                var b = B(n);
+                if (!b.exists || !b.unlocked || IsMaxLevel(n)) continue;
+                float score = UpgradeScore(n, last, forecast);
+                if (best < 0 || score > bestScore + 0.0001f
+                    || (Math.Abs(score - bestScore) <= 0.0001f && UpgradeCost(n) < UpgradeCost(best)))
+                {
+                    best = n;
+                    bestScore = score;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>How much a building needs an upgrade: problems of the last wave + demand of the next one.</summary>
+        float UpgradeScore(int need, WaveResult last, WaveForecast forecast)
+        {
+            float score = 0;
+            if (last != null && need < last.stats.Count)
+            {
+                var st = last.stats[need];
+                score += st.failed * 3f;                         // lost guests
+                score += (1f - st.AvgScore) * st.requested;      // slow service
+            }
+            if (forecast != null) score += forecast.Requests(need) * 0.5f;   // guests of the coming wave
+            return score;
+        }
+
+        /// <summary>Why a building is recommended (for the suggestion screen).</summary>
+        public string SuggestionReason(int need)
+        {
+            var last = LastResult;
+            if (last != null && need >= 0 && need < last.stats.Count)
+            {
+                var st = last.stats[need];
+                if (st.failed > 0) return st.failed == 1 ? "1 guest left without service last wave" : $"{st.failed} guests left without service last wave";
+                if (st.requested > 0 && st.AvgScore < Cfg.goodServiceScore) return "Guests waited too long last wave";
+            }
+            int next = CurrentForecast.Requests(need);
+            return next > 0 ? $"{next} requests expected next wave" : "Make it ready for busier waves";
+        }
+
+        /// <summary>Raises a building one level (no checks, no cost). Returns false at the highest level.</summary>
+        protected bool RaiseLevel(int need)
+        {
+            var b = B(need);
+            if (!b.exists || IsMaxLevel(need)) return false;
+            b.level = Level(need) + 1;
+            return true;
+        }
+
         // ------------------------------------------------------------------ building performance
 
         /// <summary>Speed of a building without a worker, relative to the normal speed (SCRUM-88).</summary>
@@ -116,8 +278,30 @@ namespace IslandTycoon
         {
             var b = B(need);
             if (!b.exists || !b.unlocked) return 0f;
-            return WorkerSpeed(b.workers);
+            return WorkerSpeed(b.workers) * LevelSpeed(need);
         }
+
+        /// <summary>Speed multiplier of the building's level (SCRUM-114): 1.0, 1.35, 1.75 by default.</summary>
+        public float LevelSpeed(int need) => LevelSpeedAt(Level(need));
+
+        /// <summary>Speed multiplier of a level (1-based).</summary>
+        public float LevelSpeedAt(int level)
+        {
+            var a = Cfg.levelSpeed;
+            if (a == null || a.Length == 0) return 1f;
+            return Math.Max(0.1f, a[Math.Max(0, Math.Min(level - 1, a.Length - 1))]);
+        }
+
+        /// <summary>Guests served at once at a level (1-based).</summary>
+        public int SlotsAt(int level)
+        {
+            var a = Cfg.levelCapacity;
+            int cap = a == null || a.Length == 0 ? 1 : Math.Max(1, a[Math.Max(0, Math.Min(level - 1, a.Length - 1))]);
+            return Math.Max(1, Cfg.serviceSlots) * cap;
+        }
+
+        /// <summary>Guests the building serves at the same time (SCRUM-114): serviceSlots x capacity of its level.</summary>
+        public int Slots(int need) => SlotsAt(Level(need));
 
         /// <summary>
         /// Seconds one guest is served at the building right now: baseServiceTime / Speed (SCRUM-90).
@@ -149,8 +333,7 @@ namespace IslandTycoon
         public float EstimatedWait(int need)
         {
             if (Speed(need) <= 0) return float.PositiveInfinity;
-            int slots = Math.Max(1, Cfg.serviceSlots);
-            return ServiceLeft(need) + QueueCount(need) * ServiceTime(need) / slots;
+            return ServiceLeft(need) + QueueCount(need) * ServiceTime(need) / Slots(need);
         }
 
         /// <summary>
@@ -249,27 +432,90 @@ namespace IslandTycoon
         public int WaveStars => WaveComplete ? Cfg.Stars(S.satisfaction) : 0;
 
         /// <summary>
-        /// Rewards of the completed wave (SCRUM-97): coins for every served request plus a satisfaction bonus
-        /// that grows with the wave number, energy per star, Resort Value per served request and per star.
-        /// Only shown here; they are added to the resort when the player claims them.
+        /// Rewards of the completed wave (SCRUM-97, calculation SCRUM-102 in RewardCalculator).
+        /// Empty while no wave is complete; added to the resort when the player claims them.
         /// </summary>
-        public WaveReward WaveRewards()
+        public WaveReward WaveRewards() =>
+            WaveComplete ? RewardCalculator.Calculate(Cfg, S.stats, S.satisfaction, S.waveIndex) : new WaveReward();
+
+        // ------------------------------------------------------------------ player resources
+
+        /// <summary>
+        /// Adds Coins to the current state of the player (SCRUM-103). Only positive amounts are added;
+        /// returns how many coins were added.
+        /// </summary>
+        public int AddCoins(int amount)
         {
-            var r = new WaveReward();
-            if (!WaveComplete) return r;
-            int served = 0, coins = 0;
-            for (int n = 0; n < S.stats.Count; n++)
-            {
-                served += S.stats[n].served;
-                coins += S.stats[n].served * Math.Max(0, Cfg.Need(n).coinsPerServe);
-            }
-            float bonus = S.satisfaction * Cfg.satisfactionCoinBonus * (1f + S.waveIndex * Cfg.bonusGrowthPerWave);
-            int stars = WaveStars;
-            r.coins = coins + (int)Math.Round(bonus);
-            r.energy = stars * Math.Max(0, Cfg.energyPerStar);
-            r.resortValue = served * Math.Max(0, Cfg.valuePerServe) + stars * Math.Max(0, Cfg.valuePerStar);
-            return r;
+            if (amount <= 0) return 0;
+            S.coins = (int)Math.Min((long)S.coins + amount, int.MaxValue);
+            CoinsAdded?.Invoke(amount);
+            Changed?.Invoke();
+            return amount;
         }
+
+        /// <summary>Most Energy the player can hold (at least the start Energy).</summary>
+        public int MaxEnergy => Math.Max(Cfg.maxEnergy, Cfg.startEnergy);
+
+        /// <summary>
+        /// Adds Energy to the current state of the player (SCRUM-104), up to MaxEnergy.
+        /// Returns how much was really added (0 when the player is already full).
+        /// </summary>
+        public int AddEnergy(int amount)
+        {
+            if (amount <= 0) return 0;
+            int before = S.energy;
+            S.energy = Math.Max(before, Math.Min(MaxEnergy, before + amount));
+            int added = S.energy - before;
+            if (added <= 0) return 0;
+            EnergyAdded?.Invoke(added);
+            Changed?.Invoke();
+            return added;
+        }
+
+        /// <summary>
+        /// Updates the Resort Value of the player by delta (SCRUM-105). It never drops below 0.
+        /// Returns the real change.
+        /// </summary>
+        public int AddResortValue(int delta)
+        {
+            if (delta == 0) return 0;
+            int before = S.resortValue;
+            long v = (long)before + delta;
+            S.resortValue = (int)Math.Max(0, Math.Min(v, int.MaxValue));
+            int change = S.resortValue - before;
+            if (change == 0) return 0;
+            ResortValueChanged?.Invoke(change);
+            Changed?.Invoke();
+            return change;
+        }
+
+        /// <summary>There is a finished wave whose rewards were not taken yet.</summary>
+        public bool CanClaimRewards => WaveComplete && LastResult != null && !LastResult.rewardsClaimed;
+
+        /// <summary>The rewards of the last finished wave were already taken.</summary>
+        public bool RewardsAlreadyClaimed => LastResult != null && LastResult.rewardsClaimed;
+
+        /// <summary>
+        /// Claim Rewards (SCRUM-106): adds the rewards of the finished wave (from its result snapshot)
+        /// to the player: Coins, Energy and Resort Value. Refused while no wave is complete.
+        /// SCRUM-107: the same reward can be taken only once; the result is marked as claimed
+        /// before anything is added, so a second call (double tap, event loop) gets nothing.
+        /// </summary>
+        public bool ClaimRewards()
+        {
+            if (!CanClaimRewards) return false;
+            LastResult.rewardsClaimed = true;
+            var r = LastResult.reward;
+            AddCoins(r.coins);
+            AddEnergy(r.energy);
+            AddResortValue(r.resortValue);
+            RewardsClaimed?.Invoke(r);
+            Changed?.Invoke();
+            return true;
+        }
+
+        /// <summary>Total of a reward, for quick checks (empty reward = 0).</summary>
+        public static int RewardTotal(WaveReward r) => r.coins + r.energy + r.resortValue;
 
         /// <summary>The need was requested in the finished wave and its guests were served well (SCRUM-98).</summary>
         public bool ServiceWorkedWell(int need) => WorkedWell(Stats(need));
@@ -505,6 +751,90 @@ namespace IslandTycoon
 
         // ------------------------------------------------------------------ wave
 
+        /// <summary>
+        /// Forecast of a 0-based wave (SCRUM-28) for the buildings open now. The game generates the
+        /// same plan when the wave starts, so the numbers are the real ones.
+        /// </summary>
+        public WaveForecast Forecast(int waveIndex) => WaveForecast.FromPlans(waveIndex, GeneratePlans(Math.Max(0, waveIndex)));
+
+        /// <summary>The forecast shown to the player changed (new wave, new open area).</summary>
+        public event Action<WaveForecast> ForecastUpdated;
+
+        WaveForecast _forecast;
+        int _forecastKey = -1;
+
+        /// <summary>
+        /// Forecast of the wave the resort is waiting for (SCRUM-31). It follows the current wave:
+        /// computed again when the wave number or the set of open buildings changes, otherwise cached.
+        /// </summary>
+        public WaveForecast CurrentForecast
+        {
+            get
+            {
+                int key = ForecastKey();
+                if (_forecast == null || key != _forecastKey)
+                {
+                    _forecast = Forecast(S.waveIndex);
+                    _forecastKey = key;
+                }
+                return _forecast;
+            }
+        }
+
+        /// <summary>Wave number + open buildings: the forecast changes only when one of them does.</summary>
+        int ForecastKey()
+        {
+            int mask = 0;
+            for (int n = 0; n < Needs.Count; n++) if (IsNeedActive(n)) mask |= 1 << n;
+            return S.waveIndex * 64 + mask;
+        }
+
+        /// <summary>Recomputes the forecast for the current wave and tells the UI.</summary>
+        void UpdateForecast()
+        {
+            _forecast = null;
+            ForecastUpdated?.Invoke(CurrentForecast);
+        }
+
+        /// <summary>Waves the player has finished.</summary>
+        public int CompletedWaves => WaveComplete ? S.waveIndex + 1 : S.waveIndex;
+
+        /// <summary>
+        /// The finished wave can be left: it is complete and its rewards were claimed
+        /// (so no reward is lost by moving on).
+        /// </summary>
+        public bool CanGoToNextWave => WaveComplete && (LastResult == null || LastResult.rewardsClaimed);
+
+        /// <summary>
+        /// SCRUM-70: WAVE_COMPLETE -> AWAITING_WAVE of the next wave. The wave counter goes up, the
+        /// data of the old wave is cleared and areas whose unlockAfterWave is reached open.
+        /// Workers stay where the player put them.
+        /// </summary>
+        public bool NextWave()
+        {
+            if (!CanGoToNextWave) return false;
+            S.waveIndex++;
+            S.phase = GamePhase.AwaitingWave;
+            S.guests.Clear();
+            S.plans.Clear();
+            S.nextPlan = 0;
+            S.arrivalsOpen = false;
+            S.waveTime = 0;
+            S.satisfaction = 100f;
+            S.stats = NewStats();
+            foreach (var b in S.buildings)
+            {
+                var plot = Cfg.Plot(b.need);
+                if (b.unlocked || plot == null || plot.unlockAfterWave > S.waveIndex) continue;
+                b.unlocked = true;
+                AreaUnlocked?.Invoke(b.need);
+            }
+            UpdateForecast();   // SCRUM-31: the forecast follows the new wave and the opened areas
+            NextWaveReady?.Invoke();
+            Changed?.Invoke();
+            return true;
+        }
+
         /// <summary>A wave can be started only while the resort is in AWAITING_WAVE.</summary>
         public bool CanStartWave => S.phase == GamePhase.AwaitingWave;
 
@@ -590,7 +920,7 @@ namespace IslandTycoon
         {
             var b = B(need);
             if (!b.unlocked) return;
-            int free = Math.Max(1, Cfg.serviceSlots) - InServiceCount(need);
+            int free = Slots(need) - InServiceCount(need);
             foreach (var g in S.guests)
             {
                 if (free <= 0) break;

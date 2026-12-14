@@ -23,6 +23,8 @@ namespace IslandTycoon
         public float weight = 1f;
         [Tooltip("Coins earned for one served request")]
         public int coinsPerServe = 5;
+        [Tooltip("Coins for the upgrade from level 1 to 2; later levels cost more (upgradeCostMultiplier)")]
+        public int upgradeCostBase = 60;
     }
 
     [Serializable]
@@ -88,10 +90,23 @@ namespace IslandTycoon
         [Header("Start")]
         public int startCoins = 60;
         public int startEnergy = 6;
+        [Tooltip("Most Energy the player can hold")]
+        public int maxEnergy = 30;
 
         [Header("Workers")]
         [Tooltip("Coins paid for moving one worker (0 = moves are free)")]
         public int workerMoveCost = 0;
+
+        [Header("Building levels")]
+        [Tooltip("Highest level a building can be upgraded to (level 1 = as built)")]
+        [Range(1, 5)]
+        public int maxBuildingLevel = 3;
+        [Tooltip("Price multiplier per upgrade: [0] = level 1->2, [1] = level 2->3, ...")]
+        public float[] upgradeCostMultiplier = { 1f, 2.5f };
+        [Tooltip("Service speed of a building per level: [0] = level 1, [1] = level 2, ...")]
+        public float[] levelSpeed = { 1f, 1.35f, 1.75f };
+        [Tooltip("Guests served at the same time per level (multiplies serviceSlots)")]
+        public int[] levelCapacity = { 1, 2, 3 };
 
         [Header("Building performance")]
         [Tooltip("Service speed of an open building with no worker (1 = normal speed). Guests are still served, just slowly.")]
@@ -146,22 +161,68 @@ namespace IslandTycoon
         public NeedConfig[] needs =
         {
             new NeedConfig { need = NeedType.Rooms,     buildingName = "Guest Hotel", spriteKey = "rooms",
-                             enabled = true, displayName = "Rooms", icon = "UI/Icons/icon_need_rooms", baseServiceTime = 8.0f, coinsPerServe = 6 },
+                             enabled = true, displayName = "Rooms", icon = "UI/Icons/icon_need_rooms", baseServiceTime = 8.0f, coinsPerServe = 6, upgradeCostBase = 70 },
             new NeedConfig { need = NeedType.Drinks,    buildingName = "Tiki Bar",    spriteKey = "bar",
-                             enabled = true, displayName = "Drinks", icon = "UI/Icons/icon_need_drinks", baseServiceTime = 4.8f, coinsPerServe = 4 },
+                             enabled = true, displayName = "Drinks", icon = "UI/Icons/icon_need_drinks", baseServiceTime = 4.8f, coinsPerServe = 4, upgradeCostBase = 50 },
             new NeedConfig { need = NeedType.Food,      buildingName = "Restaurant",  spriteKey = "food",
-                             enabled = true, displayName = "Food", icon = "UI/Icons/icon_need_food", baseServiceTime = 7.2f, coinsPerServe = 5 },
+                             enabled = true, displayName = "Food", icon = "UI/Icons/icon_need_food", baseServiceTime = 7.2f, coinsPerServe = 5, upgradeCostBase = 60 },
             new NeedConfig { need = NeedType.Relax,     buildingName = "Pool",        spriteKey = "pool",
-                             enabled = true, displayName = "Relax", icon = "UI/Icons/icon_need_relax", baseServiceTime = 8.0f, coinsPerServe = 7 },
+                             enabled = true, displayName = "Relax", icon = "UI/Icons/icon_need_relax", baseServiceTime = 8.0f, coinsPerServe = 7, upgradeCostBase = 90 },
             new NeedConfig { need = NeedType.OceanView, buildingName = "Bungalows",   spriteKey = "bungalows",
-                             enabled = true, displayName = "Ocean View", icon = "UI/Icons/icon_need_oceanview", baseServiceTime = 9.6f, coinsPerServe = 10 },
+                             enabled = true, displayName = "Ocean View", icon = "UI/Icons/icon_need_oceanview", baseServiceTime = 9.6f, coinsPerServe = 10, upgradeCostBase = 130 },
         };
 
         [Header("Island")]
         public IslandConfig island = new IslandConfig();
 
         [Header("Waves")]
-        public WaveConfig[] waves = { new WaveConfig() };
+        [Tooltip("Predefined waves of the game, Wave 1 to Wave 8. After the last one the last wave repeats.")]
+        public WaveConfig[] waves =
+        {
+            // volume of needs: more guests, closer together, later with 2 needs each
+            // composition (weights: Rooms, Drinks, Food, Relax, OceanView): every wave stresses another service;
+            // Relax opens after wave 3 and Ocean View after wave 6, so their weights matter from wave 4 / wave 7
+            new WaveConfig { guests = 5,  spacing = 3.0f,  minNeeds = 1, maxNeeds = 1, weights = new float[] { 1,    1,    1,    1,    1    } },   // Wave 1 – even mix
+            new WaveConfig { guests = 7,  spacing = 2.7f,  minNeeds = 1, maxNeeds = 1, weights = new float[] { 1,    1.5f, 1,    1,    1    } },   // Wave 2 – thirsty guests
+            new WaveConfig { guests = 8,  spacing = 2.55f, minNeeds = 1, maxNeeds = 2, weights = new float[] { 1,    1,    1.5f, 1,    1    } },   // Wave 3 – hungry guests
+            new WaveConfig { guests = 9,  spacing = 2.4f,  minNeeds = 1, maxNeeds = 2, weights = new float[] { 1,    1,    1,    1.5f, 1    } },   // Wave 4 – the Pool opens
+            new WaveConfig { guests = 10, spacing = 2.2f,  minNeeds = 1, maxNeeds = 2, weights = new float[] { 1.5f, 1,    1,    1,    1    } },   // Wave 5 – full Hotel
+            new WaveConfig { guests = 12, spacing = 2.05f, minNeeds = 1, maxNeeds = 2, weights = new float[] { 1,    1.5f, 1.5f, 1,    1    } },   // Wave 6 – bar and food rush
+            new WaveConfig { guests = 13, spacing = 1.85f, minNeeds = 1, maxNeeds = 2, weights = new float[] { 1,    1,    1,    1,    1.5f } },   // Wave 7 – Bungalows open
+            new WaveConfig { guests = 15, spacing = 1.7f,  minNeeds = 2, maxNeeds = 2, weights = new float[] { 1,    1,    1,    1,    1    } },   // Wave 8 – everything at once
+        };
+
+        /// <summary>Number of predefined waves (8 by default).</summary>
+        public int WaveCount => waves == null ? 0 : waves.Length;
+
+        /// <summary>Expected number of requests (needs) in a 0-based wave: guests x average needs per guest (SCRUM-68).</summary>
+        public float RequestVolume(int index)
+        {
+            var w = Wave(index);
+            int min = Mathf.Max(1, w.minNeeds), max = Mathf.Max(min, w.maxNeeds);
+            return Mathf.Max(1, w.guests) * (min + max) * 0.5f;
+        }
+
+        /// <summary>
+        /// Share 0..1 of one need among the needs open in a wave (SCRUM-69): its weight in the wave
+        /// times the need's own weight, against the sum over the open needs.
+        /// </summary>
+        public float NeedShare(int index, int need, bool[] open)
+        {
+            var w = Wave(index);
+            float total = 0, mine = 0;
+            for (int n = 0; n < needs.Length && n < open.Length; n++)
+            {
+                if (!open[n]) continue;
+                float wn = (w.weights != null && n < w.weights.Length ? w.weights[n] : 1f) * Need(n).weight;
+                total += Mathf.Max(0.01f, wn);
+                if (n == need) mine = Mathf.Max(0.01f, wn);
+            }
+            return total <= 0 ? 0 : mine / total;
+        }
+
+        /// <summary>The 0-based wave is one of the predefined waves (not a repeat of the last one).</summary>
+        public bool IsPredefinedWave(int index) => index >= 0 && index < WaveCount;
 
         public const string ResourcePath = "IslandTycoon/GameConfig";
 
