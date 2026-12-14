@@ -128,6 +128,24 @@ namespace IslandTycoon
             return MilestoneReached(need) ? $"wave {w} completed" : $"complete wave {w} ({Math.Min(CompletedWaves, w)}/{w})";
         }
 
+        /// <summary>
+        /// SCRUM-128: opens every locked area whose progress milestone is reached. Called when a wave is
+        /// completed (the area opens right then) and again when the next wave is prepared.
+        /// Returns the areas opened now.
+        /// </summary>
+        public List<int> UnlockReachedAreas()
+        {
+            var opened = new List<int>();
+            foreach (var b in S.buildings)
+            {
+                if (!IsAreaLocked(b.need) || !MilestoneReached(b.need)) continue;
+                b.unlocked = true;
+                opened.Add(b.need);
+                AreaUnlocked?.Invoke(b.need);
+            }
+            return opened;
+        }
+
         /// <summary>Areas of the island that are still locked.</summary>
         public List<int> LockedAreas()
         {
@@ -865,13 +883,7 @@ namespace IslandTycoon
             S.waveTime = 0;
             S.satisfaction = 100f;
             S.stats = NewStats();
-            foreach (var b in S.buildings)
-            {
-                var plot = Cfg.Plot(b.need);
-                if (b.unlocked || plot == null || plot.unlockAfterWave > S.waveIndex) continue;
-                b.unlocked = true;
-                AreaUnlocked?.Invoke(b.need);
-            }
+            UnlockReachedAreas();
             UpdateForecast();   // SCRUM-31: the forecast follows the new wave and the opened areas
             NextWaveReady?.Invoke();
             Changed?.Invoke();
@@ -992,6 +1004,7 @@ namespace IslandTycoon
             S.satisfaction = WaveSatisfaction();
             S.phase = GamePhase.WaveComplete;
             LastResult = MakeResult();   // the results screen reads this snapshot
+            UnlockReachedAreas();        // SCRUM-128: a completed milestone opens its area at once
             WaveEnded?.Invoke();
         }
 
