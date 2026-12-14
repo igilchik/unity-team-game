@@ -9,6 +9,8 @@ namespace IslandTycoon
     /// SCRUM-43: aggregated state of every need (served / requested in the wave).
     /// SCRUM-44: the values follow the active wave live (served, guests waiting).
     /// SCRUM-46: a bottleneck turns its row red with a pulsing warning sign.
+    /// SCRUM-136: a newly activated need (Relax after the Pool opens) gets its row at once,
+    /// marked NEW until its first wave is completed.
     /// </summary>
     public class NeedsPanel : MonoBehaviour
     {
@@ -56,13 +58,18 @@ namespace IslandTycoon
                 _rowWarn[n] = UIFactory.Icon("Warn", row.transform, Art.Get("UI/Icons/icon_warning"), new Vector2(1, 0.5f), new Vector2(-30, 0), 48);
                 _rowWarn[n].gameObject.SetActive(false);
             }
+            _m.NeedActivated += OnNeedActivated;
             _m.Changed += Refresh;
             Refresh();
         }
 
+        void OnNeedActivated(int need) => Refresh();
+
         void OnDestroy()
         {
-            if (_m != null) _m.Changed -= Refresh;
+            if (_m == null) return;
+            _m.Changed -= Refresh;
+            _m.NeedActivated -= OnNeedActivated;
         }
 
         /// <summary>Rows, header and the aggregated value of every need.</summary>
@@ -74,6 +81,8 @@ namespace IslandTycoon
             for (int n = 0; n < Needs.Count; n++)
             {
                 if (!RowVisible(n)) continue;
+                string name = _m.Cfg.Need(n).displayName;
+                UIFactory.SetText(_rowName[n], _m.IsNewNeed(n) ? $"{name} <size=18><color=#2E7D32>NEW</color></size>" : name);
                 UIFactory.SetText(_rowValue[n], active ? Aggregate(n) : "<color=#8A7F70>no guests yet</color>");
                 bool bottleneck = _m.IsBottleneck(n);
                 UIFactory.SetActive(_rowWarn[n], bottleneck);
