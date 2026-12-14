@@ -97,6 +97,7 @@ namespace IslandTycoon
         public int stars;            // final rating 0..3
         public WaveReward reward;
         public bool rewardsClaimed;  // the reward was already taken (it can be taken only once)
+        public List<int> unlockedAreas = new List<int>();   // areas opened by completing this wave (SCRUM-132)
         public List<NeedStats> stats = new List<NeedStats>();   // copy of every need's numbers
     }
 
