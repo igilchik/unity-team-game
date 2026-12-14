@@ -39,6 +39,8 @@ namespace IslandTycoon
         public int unlockAfterWave;
         [Tooltip("Locked area is overgrown jungle instead of a fence")]
         public bool jungleLock;
+        [Tooltip("Coins to buy the area once its milestone is reached (0 = it opens by itself)")]
+        public int price;
     }
 
     [Serializable]
@@ -62,7 +64,7 @@ namespace IslandTycoon
             new PlotConfig { need = NeedType.Drinks,    pixel = new Vector2(435, 570),  width = 270 },
             new PlotConfig { need = NeedType.Food,      pixel = new Vector2(1160, 615), width = 270 },
             // SCRUM-132: the Pool area opens after the player completes Wave 3
-            new PlotConfig { need = NeedType.Relax,     pixel = new Vector2(1230, 395), width = 255, unlockAfterWave = PoolUnlockWave },
+            new PlotConfig { need = NeedType.Relax,     pixel = new Vector2(1230, 395), width = 255, unlockAfterWave = PoolUnlockWave, price = 120 },
             new PlotConfig { need = NeedType.OceanView, pixel = new Vector2(835, 235),  width = 250, unlockAfterWave = 6, jungleLock = true },
         };
     }

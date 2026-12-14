@@ -35,6 +35,10 @@ namespace IslandTycoon
         public event Action NextWaveReady;
         /// <summary>A locked area opened (need of its building).</summary>
         public event Action<int> AreaUnlocked;
+        /// <summary>A locked area reached its milestone and can be bought (need of its building).</summary>
+        public event Action<int> AreaForSale;
+        /// <summary>The player bought an area (need of its building).</summary>
+        public event Action<int> AreaPurchased;
         /// <summary>A building went one level up (need of the building).</summary>
         public event Action<int> BuildingUpgraded;
         /// <summary>Coins were spent (amount).</summary>
@@ -138,12 +142,48 @@ namespace IslandTycoon
             var opened = new List<int>();
             foreach (var b in S.buildings)
             {
-                if (!IsAreaLocked(b.need) || !MilestoneReached(b.need)) continue;
-                b.unlocked = true;
+                if (!IsAreaLocked(b.need) || b.forSale || !MilestoneReached(b.need)) continue;
                 opened.Add(b.need);
+                if (AreaPrice(b.need) > 0)
+                {
+                    b.forSale = true;          // SCRUM-133: a paid area waits for the player to buy it
+                    AreaForSale?.Invoke(b.need);
+                    continue;
+                }
+                b.unlocked = true;
                 AreaUnlocked?.Invoke(b.need);
             }
             return opened;
+        }
+
+        /// <summary>Coins the area costs (0 = it opens by itself), SCRUM-133.</summary>
+        public int AreaPrice(int need)
+        {
+            var plot = Cfg.Plot(need);
+            return plot == null ? 0 : Math.Max(0, plot.price);
+        }
+
+        /// <summary>The area reached its milestone and waits to be bought.</summary>
+        public bool IsAreaForSale(int need) => B(need).exists && B(need).forSale && !B(need).unlocked;
+
+        /// <summary>The player can buy the area now (it is for sale and he has the coins).</summary>
+        public bool CanBuyArea(int need) => IsAreaForSale(need) && S.coins >= AreaPrice(need);
+
+        /// <summary>
+        /// SCRUM-133: buys an area for Coins (e.g. the Pool after Wave 3). The price is taken and the
+        /// area opens. Refused, with nothing changed, when it is not for sale or coins are missing.
+        /// </summary>
+        public bool BuyArea(int need)
+        {
+            if (!CanBuyArea(need) || !SpendCoins(AreaPrice(need))) return false;
+            var b = B(need);
+            b.forSale = false;
+            b.unlocked = true;
+            AreaPurchased?.Invoke(need);
+            AreaUnlocked?.Invoke(need);
+            UpdateForecast();
+            Changed?.Invoke();
+            return true;
         }
 
         /// <summary>Areas of the island that are still locked.</summary>

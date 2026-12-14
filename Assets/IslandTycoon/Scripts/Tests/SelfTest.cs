@@ -760,6 +760,11 @@ namespace IslandTycoon
                     Check(!m.NextWave(), $"wave {w + 1}: next wave waits for Claim Rewards");
                     Check(m.ClaimRewards() && m.NextWave(), $"wave {w + 1}: claim and go on");
                     Check(m.CompletedWaves == w + 1, $"{w + 1} wave(s) completed");
+                    if (m.IsAreaForSale(relax))   // SCRUM-133: the Pool is bought when it is for sale
+                    {
+                        m.S.coins = Mathf.Max(m.S.coins, m.AreaPrice(relax));
+                        Check(m.BuyArea(relax), $"after wave {w + 1}: Pool bought");
+                    }
                 }
 
                 // after the predefined waves the last one repeats
@@ -899,6 +904,8 @@ namespace IslandTycoon
                     for (int i = 0; i < 30000 && !m2.WaveComplete; i++) m2.Tick(0.1f);
                     m2.ClaimRewards(); m2.NextWave();
                 }
+                m2.S.coins = Mathf.Max(m2.S.coins, m2.AreaPrice((int)NeedType.Relax));
+                Check(m2.BuyArea((int)NeedType.Relax), "Pool bought after wave 3");
                 Check(!poolBefore, "no Pool requests while the Pool is locked");
                 Check(m2.IsNeedActive((int)NeedType.Relax) && m2.CurrentForecast.Requests((int)NeedType.Relax) > 0, "wave 4 forecast includes the opened Pool");
             }
@@ -1079,9 +1086,11 @@ namespace IslandTycoon
                 // the milestone wave
                 PlayWave(m);
                 Check(m.WaveComplete && m.CompletedWaves == 3 && m.MilestoneReached(relax), "wave 3 completed: milestone reached");
-                Check(m.Area(relax) == AreaState.Unlocked && opened.Count == 1 && opened[0] == relax, "Pool opens right after wave 3");
+                Check(m.IsAreaForSale(relax) && opened.Count == 0, "Pool can be bought right after wave 3");
                 Check(m.Area(ocean) == AreaState.Locked && m.WavesToMilestone(ocean) == 3, "Bungalows still locked (3 waves to go)");
-                Check(m.UnlockReachedAreas().Count == 0 && opened.Count == 1, "an open area is not opened twice");
+                Check(m.UnlockReachedAreas().Count == 0, "an area is not offered twice");
+                m.S.coins = Mathf.Max(m.S.coins, m.AreaPrice(relax));
+                Check(m.BuyArea(relax) && m.Area(relax) == AreaState.Unlocked && opened.Count == 1 && opened[0] == relax, "Pool bought and open");
                 m.ClaimRewards(); m.NextWave();
                 Check(m.IsNeedActive(relax) && opened.Count == 1, "wave 4: Pool open, still one unlock");
 

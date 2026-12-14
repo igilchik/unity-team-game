@@ -15,6 +15,7 @@ namespace IslandTycoon
     /// SCRUM-90: shows how fast the building serves with its current workers.
     /// SCRUM-91: during the wave the time left of the current guest and the queue wait follow every worker move.
     /// SCRUM-115: shows the building level and an UPGRADE button with the price (disabled without enough coins).
+    /// SCRUM-133: an area for sale (the Pool after Wave 3) shows a BUY button with its price.
     /// </summary>
     public class WorkerPanel : MonoBehaviour
     {
@@ -27,7 +28,8 @@ namespace IslandTycoon
         RectTransform _panel;
         Image _icon;
         Text _title, _info, _workers, _free;
-        Button _minus, _plus, _moveTo, _upgrade;
+        Button _minus, _plus, _moveTo, _upgrade, _buy;
+        Text _buyLabel;
         Text _upgradeLabel;
         int _shown = -2;
 
@@ -39,6 +41,7 @@ namespace IslandTycoon
         public Button Plus => _plus;
         public Button MoveTo => _moveTo;
         public Button UpgradeButton => _upgrade;
+        public Button BuyButton => _buy;
         public Text TitleText => _title;
 
         /// <summary>
@@ -75,6 +78,9 @@ namespace IslandTycoon
             _upgrade = UIFactory.Button("Upgrade", content, "UI/Kit/btn_primary_orange", "UPGRADE", 24, new Vector2(1, 0), new Vector2(-115, 50),
                 new Vector2(210, 0), () => { _m.Upgrade(_selected()); Refresh(); }, true);
             _upgradeLabel = _upgrade.GetComponentInChildren<Text>();
+            _buy = UIFactory.Button("BuyArea", content, "UI/Kit/btn_primary_orange", "BUY", 24, new Vector2(1, 0), new Vector2(-115, 50),
+                new Vector2(210, 0), () => { _m.BuyArea(_selected()); Refresh(); }, true);
+            _buyLabel = _buy.GetComponentInChildren<Text>();
 
             UIFactory.IconButton("Close", _panel, "UI/Icons/icon_close", "X", new Vector2(1, 1), new Vector2(-6, -6), new Vector2(84, 84), () => _close?.Invoke(), true);
             _panel.gameObject.SetActive(false);
@@ -118,6 +124,7 @@ namespace IslandTycoon
             UIFactory.SetActive(_free, b.unlocked);
             UIFactory.SetActive(_moveTo, b.unlocked && _startTransfer != null && b.workers > 0 && !_transferring());
             UIFactory.SetActive(_upgrade, b.unlocked && !_transferring());
+            UIFactory.SetActive(_buy, _m.IsAreaForSale(n));
 
             if (b.unlocked)
             {
@@ -148,8 +155,21 @@ namespace IslandTycoon
             else
             {
                 var plot = _m.Plot(n);
-                UIFactory.SetText(_title, $"{nc.buildingName}  <color=#8A7F70>locked</color>");
-                UIFactory.SetText(_info, plot != null ? $"Locked area · {_m.MilestoneText(n)}" : "Locked area.");
+                if (_m.IsAreaForSale(n))
+                {
+                    int price = _m.AreaPrice(n);
+                    UIFactory.SetText(_title, $"{nc.buildingName}  <color=#2E7D32>for sale</color>");
+                    UIFactory.SetText(_info, _m.CanBuyArea(n)
+                        ? $"Buy the area for {price} coins and open the {nc.buildingName}."
+                        : $"Price {price} coins · <color=#C0392B>{price - _m.S.coins} coins missing</color>");
+                    if (_buyLabel != null) UIFactory.SetText(_buyLabel, $"BUY\n<size=20>{price} coins</size>");
+                    _buy.interactable = _m.CanBuyArea(n);
+                }
+                else
+                {
+                    UIFactory.SetText(_title, $"{nc.buildingName}  <color=#8A7F70>locked</color>");
+                    UIFactory.SetText(_info, plot != null ? $"Locked area · {_m.MilestoneText(n)}" : "Locked area.");
+                }
             }
         }
     }
