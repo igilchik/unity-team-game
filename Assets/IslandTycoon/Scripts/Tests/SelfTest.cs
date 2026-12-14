@@ -39,6 +39,7 @@ namespace IslandTycoon
             Section("SCRUM-32 Forecast for every wave", () => ForecastWaves());
             Section("SCRUM-123 Upgrade Now on the suggestion screen", () => SuggestionUpgradeNow());
             Section("SCRUM-124 Later and back to the main view", () => SuggestionLater());
+            Section("SCRUM-178 Energy reward under the limit", () => EnergyRewardCap());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -1004,6 +1005,39 @@ namespace IslandTycoon
                 Check(view.IsOpen && !view.PutOff, "offered again after the next wave");
             }
             finally { Dispose(go); Dispose(cfg); }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-178
+
+        /// <summary>The result screen shows the Energy the player will really get (29/30 -> +1, 30/30 -> +0).</summary>
+        static void EnergyRewardCap()
+        {
+            foreach (int start in new[] { 29, 30, 6 })
+            {
+                var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+                var go = new GameObject("SelfTest_EnergyCap");
+                try
+                {
+                    cfg.waves = new[] { new WaveConfig { guests = 3, spacing = 20f, weights = new float[] { 1, 0, 0, 0, 0 } } };
+                    var m = new GameModel(cfg);
+                    var hud = go.AddComponent<HudView>();
+                    hud.Build(m);
+                    var screen = go.AddComponent<WaveCompleteView>();
+                    screen.Build(m, hud.Root);
+                    m.S.energy = start;
+                    m.StartWave();
+                    for (int i = 0; i < 5000 && !m.WaveComplete; i++) m.Tick(0.1f);
+
+                    int reward = m.LastResult.reward.energy, expect = Mathf.Min(reward, m.MaxEnergy - start);
+                    Check(reward == 3, $"{start}/{m.MaxEnergy}: a 3-star wave earns 3 Energy");
+                    Check(m.EnergyToReceive(reward) == expect, $"{start}/{m.MaxEnergy}: player will get +{expect}");
+                    Check(screen.EnergyReward.text.StartsWith("+" + expect), $"{start}/{m.MaxEnergy}: screen shows +{expect}");
+                    Check(screen.EnergyReward.text.Contains("max") == (expect < reward), $"{start}/{m.MaxEnergy}: limit hint only when the limit cuts the reward");
+                    screen.ClaimButton.onClick.Invoke();
+                    Check(m.S.energy == start + expect && hud.EnergyText.text == m.S.energy.ToString(), $"{start}/{m.MaxEnergy}: HUD changes by exactly +{expect}");
+                }
+                finally { Dispose(go); Dispose(cfg); }
+            }
         }
     }
 }

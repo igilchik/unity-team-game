@@ -156,7 +156,7 @@ namespace IslandTycoon
             UIFactory.SetText(_satisfaction, $"Satisfaction {Mathf.RoundToInt(sat)}%");
 
             UIFactory.SetText(_reward[0], "+" + r.reward.coins);
-            UIFactory.SetText(_reward[1], "+" + r.reward.energy);
+            UpdateEnergyReward(r);
             UIFactory.SetText(_reward[2], "+" + r.reward.resortValue);
             UpdateClaimButton();
 
@@ -189,6 +189,18 @@ namespace IslandTycoon
             UpdateClaimButton();
             Close();
             _m.NextWave();
+        }
+
+        /// <summary>
+        /// SCRUM-178: the Energy reward shows what the player will really get under the Energy limit
+        /// (+1 at 29/30, +0 at 30/30), with a hint when the limit cuts it.
+        /// </summary>
+        void UpdateEnergyReward(WaveResult r)
+        {
+            int get = r.rewardsClaimed ? r.reward.energy : _m.EnergyToReceive(r.reward.energy);
+            UIFactory.SetText(_reward[1], get < r.reward.energy
+                ? $"+{get} <size=20><color=#8A7F70>(max {_m.MaxEnergy})</color></size>"
+                : "+" + get);
         }
 
         /// <summary>CLAIM REWARDS while the reward is free, CLAIMED (disabled) after it was taken.</summary>
