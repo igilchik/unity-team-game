@@ -431,8 +431,17 @@ namespace IslandTycoon
                 }
                 Check(neverEarly, "the wave never ends while requests are left");
                 Check(m.WaveComplete && ended == 1, "the wave ends once the queues are empty");
-                var st = m.Stats((int)NeedType.Rooms);
-                Check(st.Resolved == st.requested && st.requested == 8, "every request served or lost");
+                // SCRUM-176: count over every need: a guest of the rush may (rarely) ask for something else than the Hotel
+                int requestedAll = 0, resolvedAll = 0;
+                bool eachResolved = true;
+                foreach (var s in m.S.stats)
+                {
+                    requestedAll += s.requested;
+                    resolvedAll += s.Resolved;
+                    eachResolved &= s.Resolved == s.requested && s.Remaining == 0;
+                }
+                Check(requestedAll == m.S.plans.Count && requestedAll == 8, $"8 requests of 8 guests counted ({requestedAll})");
+                Check(eachResolved && resolvedAll == requestedAll, "every request served or lost, nothing left");
                 Check(Mathf.Abs(m.S.satisfaction - m.WaveSatisfaction()) < 0.001f, "final satisfaction is fixed at the end");
                 float t = m.S.waveTime;
                 m.Tick(1f);
