@@ -79,6 +79,9 @@ namespace IslandTycoon
         public float Top = 2f;
         /// <summary>Time the building last received a worker (short bounce), -1 = never.</summary>
         public float StaffedAt = -1f;
+        /// <summary>SCRUM-129: newly opened area, marked with a star until the player taps it.</summary>
+        public bool NewArea;
+        public SpriteRenderer NewMark;
     }
 
     /// <summary>
@@ -90,6 +93,8 @@ namespace IslandTycoon
     /// SCRUM-85: the building a worker moved to bounces and drops its empty post in the same frame.
     /// SCRUM-115: an upgraded building shows the art of its new level and bounces.
     /// SCRUM-126: a locked area shows a lock above it.
+    /// SCRUM-129: a newly opened area shows up in the main view at once: its art changes from the fence /
+    /// jungle to the building, a puff and a bounce, and a pulsing star until the player taps it.
     /// </summary>
     public class WorldView : MonoBehaviour
     {
@@ -104,7 +109,8 @@ namespace IslandTycoon
         {
             _c = c;
             M.BuildingStaffed += OnStaffed;
-            M.BuildingUpgraded += OnStaffed;
+            M.BuildingUpgraded += OnUpgraded;
+            M.AreaUnlocked += OnAreaUnlocked;
             Rebuild();
         }
 
@@ -113,9 +119,38 @@ namespace IslandTycoon
             if (_c != null && _c.Model != null)
             {
                 _c.Model.BuildingStaffed -= OnStaffed;
-                _c.Model.BuildingUpgraded -= OnStaffed;
+                _c.Model.BuildingUpgraded -= OnUpgraded;
+                _c.Model.AreaUnlocked -= OnAreaUnlocked;
             }
         }
+
+        /// <summary>An upgraded building gets the art of its new level (SCRUM-115) and bounces.</summary>
+        void OnUpgraded(int need)
+        {
+            if (!_plots.TryGetValue(need, out var pv)) return;
+            RefreshPlotArt(pv);
+            OnStaffed(need);
+        }
+
+        /// <summary>SCRUM-129: the opened area is shown in the main view right away.</summary>
+        void OnAreaUnlocked(int need)
+        {
+            if (!_plots.TryGetValue(need, out var pv)) return;
+            RefreshPlotArt(pv);
+            pv.NewArea = true;
+            pv.StaffedAt = Time.time;
+            _c.Fx("FX/fx_puff", pv.transform.position + Vector3.up * 0.8f, 1.6f, 0.2f);
+            SyncPlot(pv, Time.time);
+        }
+
+        /// <summary>The area got noticed (tapped): the star goes away.</summary>
+        public void SeenArea(int need)
+        {
+            if (_plots.TryGetValue(need, out var pv)) pv.NewArea = false;
+        }
+
+        /// <summary>Areas still marked as new.</summary>
+        public bool IsNewArea(int need) => _plots.TryGetValue(need, out var pv) && pv.NewArea;
 
         /// <summary>SCRUM-85: the new building shows its worker at once.</summary>
         void OnStaffed(int need)
@@ -178,6 +213,8 @@ namespace IslandTycoon
             pv.Warning = Art.MakeSprite("Warning", root.transform, "UI/Icons/icon_warning", 9000);
             pv.Warning.gameObject.SetActive(false);
             pv.Lock = Art.MakeSprite("Lock", root.transform, "UI/Icons/icon_lock", 8999);
+            pv.NewMark = Art.MakeSprite("New", root.transform, "UI/Icons/icon_resort_value", 9001);
+            pv.NewMark.gameObject.SetActive(false);
             // grey silhouette on the worker spot: nobody works here
             var post = new GameObject("EmptyPost").transform;
             post.SetParent(_content, false);
@@ -228,6 +265,15 @@ namespace IslandTycoon
                 float lk = 0.55f / Mathf.Max(0.01f, pv.Lock.sprite.bounds.size.y);
                 pv.Lock.transform.localScale = new Vector3(lk, lk, 1);
                 pv.Lock.transform.localPosition = new Vector3(0, pv.Top * 0.6f, 0);
+            }
+
+            // SCRUM-129: pulsing star above a newly opened area
+            if (pv.NewMark.gameObject.activeSelf != pv.NewArea) pv.NewMark.gameObject.SetActive(pv.NewArea);
+            if (pv.NewArea && pv.NewMark.sprite != null)
+            {
+                float nk = 0.6f / Mathf.Max(0.01f, pv.NewMark.sprite.bounds.size.y) * (1f + Mathf.Sin(t * 6f) * 0.12f);
+                pv.NewMark.transform.localScale = new Vector3(nk, nk, 1);
+                pv.NewMark.transform.localPosition = new Vector3(0, pv.Top + 0.35f + Mathf.Sin(t * 3f) * 0.08f, 0);
             }
 
             bool bottleneck = M.IsBottleneck(pv.Need);
