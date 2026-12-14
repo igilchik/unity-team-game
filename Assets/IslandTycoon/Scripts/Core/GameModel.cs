@@ -457,6 +457,12 @@ namespace IslandTycoon
         public int MaxEnergy => Math.Max(Cfg.maxEnergy, Cfg.startEnergy);
 
         /// <summary>
+        /// SCRUM-178: Energy the player really gets from an amount now: capped by the space left up to MaxEnergy
+        /// (29/30 + 3 = +1, 30/30 + 3 = +0).
+        /// </summary>
+        public int EnergyToReceive(int amount) => amount <= 0 ? 0 : Math.Max(0, Math.Min(amount, MaxEnergy - S.energy));
+
+        /// <summary>
         /// Adds Energy to the current state of the player (SCRUM-104), up to MaxEnergy.
         /// Returns how much was really added (0 when the player is already full).
         /// </summary>
