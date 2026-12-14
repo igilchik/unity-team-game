@@ -41,6 +41,10 @@ namespace IslandTycoon
         public event Action<int> AreaPurchased;
         /// <summary>A building became one of the active buildings of the resort.</summary>
         public event Action<int> BuildingActivated;
+        /// <summary>Guests can ask for a new need from now on (e.g. Relax after the Pool opens).</summary>
+        public event Action<int> NeedActivated;
+
+        readonly HashSet<int> _newNeeds = new HashSet<int>();
         /// <summary>A building went one level up (need of the building).</summary>
         public event Action<int> BuildingUpgraded;
         /// <summary>Coins were spent (amount).</summary>
@@ -154,6 +158,7 @@ namespace IslandTycoon
                 }
                 b.unlocked = true;
                 AreaUnlocked?.Invoke(b.need);
+                ActivateNeed(b.need);   // free areas activate their need at once too
             }
             return opened;
         }
@@ -170,7 +175,22 @@ namespace IslandTycoon
             b.level = Math.Max(1, b.level);
             if (FreeWorkers > 0 && b.workers == 0) b.workers++;
             BuildingActivated?.Invoke(need);
+            ActivateNeed(need);
         }
+
+        /// <summary>
+        /// SCRUM-135: the need of a newly opened building (Relax for the Pool) becomes active: guests of
+        /// the next wave can ask for it. It counts as new until the first wave with it is completed.
+        /// </summary>
+        void ActivateNeed(int need)
+        {
+            if (!IsNeedActive(need)) return;   // e.g. a need disabled in the config
+            _newNeeds.Add(need);
+            NeedActivated?.Invoke(need);
+        }
+
+        /// <summary>The need was activated recently and its first wave is not completed yet.</summary>
+        public bool IsNewNeed(int need) => _newNeeds.Contains(need);
 
         /// <summary>Buildings that serve guests now (open), in NeedType order.</summary>
         public List<int> ActiveBuildings()
@@ -1066,6 +1086,7 @@ namespace IslandTycoon
             S.satisfaction = WaveSatisfaction();
             S.phase = GamePhase.WaveComplete;
             LastResult = MakeResult();   // the results screen reads this snapshot
+            _newNeeds.Clear();   // the first wave with the new needs is over
             LastResult.unlockedAreas = UnlockReachedAreas();   // SCRUM-128/132: a completed milestone opens its area at once
             WaveEnded?.Invoke();
         }
