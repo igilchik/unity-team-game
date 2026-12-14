@@ -74,7 +74,7 @@ namespace IslandTycoon
         public void OnPointerClick(PointerEventData e) => Controller.SelectBuilding(Need);
 
         public int Need;
-        public SpriteRenderer Body, Warning, EmptyPost;
+        public SpriteRenderer Body, Warning, EmptyPost, Lock;
         public readonly List<Transform> Workers = new List<Transform>();
         public float Top = 2f;
         /// <summary>Time the building last received a worker (short bounce), -1 = never.</summary>
@@ -89,6 +89,7 @@ namespace IslandTycoon
     /// SCRUM-78: workers stand next to their building, free workers by the pier; every move shows at once.
     /// SCRUM-85: the building a worker moved to bounces and drops its empty post in the same frame.
     /// SCRUM-115: an upgraded building shows the art of its new level and bounces.
+    /// SCRUM-126: a locked area shows a lock above it.
     /// </summary>
     public class WorldView : MonoBehaviour
     {
@@ -176,6 +177,7 @@ namespace IslandTycoon
             pv.Body = Art.MakeSprite("Body", root.transform, null, Layout.Order(Layout.PlotBase(need).y));
             pv.Warning = Art.MakeSprite("Warning", root.transform, "UI/Icons/icon_warning", 9000);
             pv.Warning.gameObject.SetActive(false);
+            pv.Lock = Art.MakeSprite("Lock", root.transform, "UI/Icons/icon_lock", 8999);
             // grey silhouette on the worker spot: nobody works here
             var post = new GameObject("EmptyPost").transform;
             post.SetParent(_content, false);
@@ -217,6 +219,16 @@ namespace IslandTycoon
             float since = pv.StaffedAt < 0 ? 1f : t - pv.StaffedAt;
             if (since < 0.35f) sel *= 1f + Mathf.Sin(since / 0.35f * Mathf.PI) * 0.06f;
             pv.transform.localScale = new Vector3(sel, sel, 1);
+
+            // SCRUM-126: lock above a locked area
+            bool locked = M.Area(pv.Need) == AreaState.Locked;
+            if (pv.Lock.gameObject.activeSelf != locked) pv.Lock.gameObject.SetActive(locked);
+            if (locked && pv.Lock.sprite != null)
+            {
+                float lk = 0.55f / Mathf.Max(0.01f, pv.Lock.sprite.bounds.size.y);
+                pv.Lock.transform.localScale = new Vector3(lk, lk, 1);
+                pv.Lock.transform.localPosition = new Vector3(0, pv.Top * 0.6f, 0);
+            }
 
             bool bottleneck = M.IsBottleneck(pv.Need);
             pv.Warning.gameObject.SetActive(bottleneck);

@@ -99,6 +99,22 @@ namespace IslandTycoon
         /// <summary>Guests can ask for the need now: the need type is implemented and its building is open.</summary>
         public bool IsNeedActive(int need) => Cfg.Need(need).enabled && B(need).exists && B(need).unlocked;
 
+        // ------------------------------------------------------------------ areas
+
+        /// <summary>State of the area of a building (SCRUM-126). An island without the plot counts as locked.</summary>
+        public AreaState Area(int need) => B(need).exists && B(need).unlocked ? AreaState.Unlocked : AreaState.Locked;
+
+        /// <summary>The area of the building exists on the island but is still locked.</summary>
+        public bool IsAreaLocked(int need) => B(need).exists && !B(need).unlocked;
+
+        /// <summary>Areas of the island that are still locked.</summary>
+        public List<int> LockedAreas()
+        {
+            var list = new List<int>();
+            for (int n = 0; n < Needs.Count; n++) if (IsAreaLocked(n)) list.Add(n);
+            return list;
+        }
+
         /// <summary>Workers working in some building.</summary>
         public int AssignedWorkers { get { int n = 0; foreach (var b in S.buildings) n += b.workers; return n; } }
 
