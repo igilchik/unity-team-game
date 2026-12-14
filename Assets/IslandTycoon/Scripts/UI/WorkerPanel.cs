@@ -149,7 +149,7 @@ namespace IslandTycoon
             {
                 var plot = _m.Plot(n);
                 UIFactory.SetText(_title, $"{nc.buildingName}  <color=#8A7F70>locked</color>");
-                UIFactory.SetText(_info, plot != null ? $"This area opens after wave {plot.unlockAfterWave}." : "Locked area.");
+                UIFactory.SetText(_info, plot != null ? $"Locked area · {_m.MilestoneText(n)}" : "Locked area.");
             }
         }
     }

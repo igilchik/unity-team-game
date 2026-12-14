@@ -107,6 +107,27 @@ namespace IslandTycoon
         /// <summary>The area of the building exists on the island but is still locked.</summary>
         public bool IsAreaLocked(int need) => B(need).exists && !B(need).unlocked;
 
+        /// <summary>Wave the player must complete to open the area (0 = open from the start), SCRUM-127.</summary>
+        public int MilestoneWave(int need)
+        {
+            var plot = Cfg.Plot(need);
+            return plot == null ? 0 : Math.Max(0, plot.unlockAfterWave);
+        }
+
+        /// <summary>The progress milestone of the area is reached: enough waves are completed.</summary>
+        public bool MilestoneReached(int need) => B(need).exists && CompletedWaves >= MilestoneWave(need);
+
+        /// <summary>Waves still to complete before the milestone (0 when reached).</summary>
+        public int WavesToMilestone(int need) => Math.Max(0, MilestoneWave(need) - CompletedWaves);
+
+        /// <summary>Text of the milestone for the player, e.g. "complete wave 3 (2/3)".</summary>
+        public string MilestoneText(int need)
+        {
+            int w = MilestoneWave(need);
+            if (w <= 0) return "Open from the start";
+            return MilestoneReached(need) ? $"wave {w} completed" : $"complete wave {w} ({Math.Min(CompletedWaves, w)}/{w})";
+        }
+
         /// <summary>Areas of the island that are still locked.</summary>
         public List<int> LockedAreas()
         {
