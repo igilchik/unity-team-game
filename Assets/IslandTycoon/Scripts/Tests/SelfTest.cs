@@ -40,6 +40,7 @@ namespace IslandTycoon
             Section("SCRUM-123 Upgrade Now on the suggestion screen", () => SuggestionUpgradeNow());
             Section("SCRUM-124 Later and back to the main view", () => SuggestionLater());
             Section("SCRUM-178 Energy reward under the limit", () => EnergyRewardCap());
+            Section("SCRUM-130 Area before and after the milestone", () => AreaMilestone());
 
             _sb.Insert(0, _fails == 0 ? "ALL CHECKS PASSED\n" : $"{_fails} CHECK(S) FAILED\n");
             return _sb.ToString();
@@ -1038,6 +1039,61 @@ namespace IslandTycoon
                 }
                 finally { Dispose(go); Dispose(cfg); }
             }
+        }
+
+        // ------------------------------------------------------------------ SCRUM-130
+
+        /// <summary>Plays the current wave to its end (short waves for the area tests).</summary>
+        static void PlayWave(GameModel m)
+        {
+            m.StartWave();
+            for (int i = 0; i < 30000 && !m.WaveComplete; i++) m.Tick(0.1f);
+        }
+
+        static void AreaMilestone()
+        {
+            var cfg = UnityEngine.ScriptableObject.CreateInstance<GameConfig>();
+            try
+            {
+                cfg.waves = new[] { new WaveConfig { guests = 2, spacing = 0.5f } };
+                int relax = (int)NeedType.Relax, ocean = (int)NeedType.OceanView, rooms = (int)NeedType.Rooms;
+                var m = new GameModel(cfg);
+                var opened = new System.Collections.Generic.List<int>();
+                m.AreaUnlocked += n => opened.Add(n);
+
+                // before the milestone
+                Check(m.Area(rooms) == AreaState.Unlocked && m.MilestoneReached(rooms), "starting areas are open");
+                Check(m.Area(relax) == AreaState.Locked && m.Area(ocean) == AreaState.Locked && m.LockedAreas().Count == 2, "Pool and Bungalows start locked");
+                Check(m.MilestoneWave(relax) == 3 && !m.MilestoneReached(relax) && m.WavesToMilestone(relax) == 3, "Pool needs 3 completed waves");
+                Check(m.MilestoneText(relax).Contains("0/3"), "milestone text shows 0/3");
+                Check(!m.IsNeedActive(relax), "no Relax requests while the Pool is locked");
+
+                for (int w = 1; w <= 2; w++)
+                {
+                    PlayWave(m);
+                    Check(m.Area(relax) == AreaState.Locked && m.WavesToMilestone(relax) == 3 - w, $"after wave {w}: Pool still locked, {3 - w} wave(s) to go");
+                    m.ClaimRewards(); m.NextWave();
+                }
+                Check(m.MilestoneText(relax).Contains("2/3") && opened.Count == 0, "2/3 and nothing opened yet");
+
+                // the milestone wave
+                PlayWave(m);
+                Check(m.WaveComplete && m.CompletedWaves == 3 && m.MilestoneReached(relax), "wave 3 completed: milestone reached");
+                Check(m.Area(relax) == AreaState.Unlocked && opened.Count == 1 && opened[0] == relax, "Pool opens right after wave 3");
+                Check(m.Area(ocean) == AreaState.Locked && m.WavesToMilestone(ocean) == 3, "Bungalows still locked (3 waves to go)");
+                Check(m.UnlockReachedAreas().Count == 0 && opened.Count == 1, "an open area is not opened twice");
+                m.ClaimRewards(); m.NextWave();
+                Check(m.IsNeedActive(relax) && opened.Count == 1, "wave 4: Pool open, still one unlock");
+
+                for (int w = 4; w <= 6; w++)
+                {
+                    Check(m.Area(ocean) == AreaState.Locked, $"before the end of wave {w}: Bungalows locked");
+                    PlayWave(m);
+                    if (w < 6) { m.ClaimRewards(); m.NextWave(); }
+                }
+                Check(m.Area(ocean) == AreaState.Unlocked && opened.Count == 2 && m.LockedAreas().Count == 0, "Bungalows open after wave 6, nothing locked any more");
+            }
+            finally { Dispose(cfg); }
         }
     }
 }
