@@ -72,6 +72,13 @@ namespace IslandTycoon
         public float AvgScore => Resolved == 0 ? 1f : score / Resolved;
     }
 
+    /// <summary>State of a building area on the island (SCRUM-126).</summary>
+    public enum AreaState
+    {
+        Locked,     // fenced or overgrown, no building works here yet
+        Unlocked,   // the area is open, its building serves guests
+    }
+
     /// <summary>What the player earns for a completed wave.</summary>
     [Serializable]
     public struct WaveReward
