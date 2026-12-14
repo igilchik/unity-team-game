@@ -260,6 +260,8 @@ namespace IslandTycoon
             // SCRUM-126: lock above a locked area
             bool locked = M.Area(pv.Need) == AreaState.Locked;
             if (pv.Lock.gameObject.activeSelf != locked) pv.Lock.gameObject.SetActive(locked);
+            if (locked)   // SCRUM-133: an area for sale shows a coin instead of the lock
+                pv.Lock.sprite = Art.Get(M.IsAreaForSale(pv.Need) ? "UI/Icons/icon_coin" : "UI/Icons/icon_lock");
             if (locked && pv.Lock.sprite != null)
             {
                 float lk = 0.55f / Mathf.Max(0.01f, pv.Lock.sprite.bounds.size.y);

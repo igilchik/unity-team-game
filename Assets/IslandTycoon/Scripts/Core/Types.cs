@@ -29,6 +29,7 @@ namespace IslandTycoon
         public bool unlocked;    // the building is open (locked areas open later)
         public int workers;      // workers assigned to this building
         public int level = 1;    // building level 1..maxBuildingLevel (upgrades)
+        public bool forSale;     // milestone reached, the player can buy the area (SCRUM-133)
     }
 
     /// <summary>Where a guest is on the way through the resort.</summary>
